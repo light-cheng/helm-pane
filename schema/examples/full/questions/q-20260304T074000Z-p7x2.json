@@ -1,0 +1,19 @@
+{
+  "kind": "question",
+  "schemaVersion": "1.2",
+  "id": "q-20260304T074000Z-p7x2",
+  "createdAt": "2026-03-04T07:40:00Z",
+  "text": "Open question \"Should notes in Trash show up in search?\": leaving them out keeps results clean, but people may lose track of old notes. Which way do you lean?",
+  "source": { "type": "discussion", "projectId": "inkwell", "issueId": "trash-in-search" },
+  "status": "answered",
+  "delivery": {
+    "sentToSessionId": "local_00000000-0000-4000-8000-000000000001",
+    "sentAt": "2026-03-04T07:40:01Z",
+    "route": "bridge"
+  },
+  "answer": {
+    "text": "Leave Trash out by default, with a toggle next to the search box. Passed to the Inkwell master; the question closes once the user decides.",
+    "answeredAt": "2026-03-04T07:52:00Z",
+    "answeredBySessionId": "local_00000000-0000-4000-8000-000000000001"
+  }
+}

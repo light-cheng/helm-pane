@@ -1,0 +1,40 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/
+.claude/
+
+# engine-generated editor types
+.claude-plugin/types/
+
+# logs, local env, secrets: never committed
+*.log
+.env
+.env.*
+*.key
+*.pem
+.credentials.json
+node_modules/
+
+# internal working files of the dev folder: never part of the public repo
+context.md
+docs/auto-mode-design.md
+docs/test-plan-codex.md
+docs/test-results/
+assets/compare/
+assets/design/round*/
+assets/design/capabilities.md
+assets/sidebar-v2.html
+docs/images/candidates/
+
+# screenshots: README images go under docs/images/ (git add -f after review)
+*.png
+!docs/images/*.png
+# the README screenshots (English and Chinese UI, light and dark)
+!docs/images/screens/**/*.png
+# the plugin's icon and its light and dark versions (drawn by scripts/render-brand.py)
+!.claude-plugin/icon.png
+!assets/brand/icon-*.png

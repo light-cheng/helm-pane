@@ -1,0 +1,24 @@
+{
+  "kind": "beacon",
+  "schemaVersion": "1.1",
+  "sessionId": "00000000-0000-4000-8000-00000000b002",
+  "hostSessionId": "local_00000000-0000-4000-8000-00000000b002",
+  "isChild": true,
+  "entrypoint": "cli",
+  "pid": 42002,
+  "cwd": "/home/example/code/relay",
+  "git": {
+    "commonDir": "/home/example/code/relay/.git",
+    "topLevel": "/home/example/code/relay"
+  },
+  "state": "ended",
+  "startedAt": "2026-03-05T07:00:00Z",
+  "turnStartedAt": "2026-03-05T07:40:00Z",
+  "turnEndedAt": "2026-03-05T07:45:00Z",
+  "lastTurnReason": "aborted",
+  "completedTurns": 4,
+  "endReason": "clear",
+  "heartbeatAt": "2026-03-05T07:46:00Z",
+  "heartbeatSeconds": 60,
+  "helmVersion": "0.1.6"
+}

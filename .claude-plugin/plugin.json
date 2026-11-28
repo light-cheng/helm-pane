@@ -1,0 +1,71 @@
+{
+  "name": "helm",
+  "displayName": "Helm Pane",
+  "version": "0.1.6",
+  "description": "Projects and sessions at a glance, in a sidebar pane. / 在侧栏一眼看清各项目和会话的进度。",
+  "author": {
+    "name": "light-cheng"
+  },
+  "license": "MIT",
+  "network": {
+    "hosts": []
+  },
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "statusRoot": {
+      "type": "string",
+      "title": "Status folder / 状态文件夹",
+      "description": "Folder that holds helm.json, current-master.json and questions/. Empty shows the live sessions alone (auto mode), or the shipped samples when auto mode is off. / 存放 helm.json、current-master.json 和 questions/ 的文件夹。默认留空：自动模式下只显示正在运行的会话，自动模式关闭时显示自带的示例。",
+      "default": ""
+    },
+    "language": {
+      "type": "string",
+      "title": "Language / 语言",
+      "description": "Language of the pane, the /helm replies and the context Helm Pane adds to a master's turn. auto follows Claude Code's language setting, then LC_ALL / LC_MESSAGES / LANG: Chinese when it starts with zh, English otherwise. / 面板、/helm 回复，以及 Helm Pane 附加到主控回合里的上下文所用的语言。默认 auto：先跟随 Claude Code 的语言设置，再看 LC_ALL、LC_MESSAGES、LANG，以 zh 开头用中文，否则用英文。",
+      "options": [
+        "auto",
+        "en",
+        "zh"
+      ],
+      "default": "auto"
+    },
+    "autoMode": {
+      "type": "boolean",
+      "title": "Auto mode / 自动模式",
+      "description": "Each session writes a small status file of its own (no content, only state and times) into Helm Pane's data folder, and the pane reads them all. Off, Helm Pane neither writes nor reads them. / 每个会话把自己的一个小状态文件（不含内容，只有状态和时间）写进 Helm Pane 的数据文件夹，面板读取全部这些文件。默认开启；关闭后 Helm Pane 既不写也不读。",
+      "default": true
+    },
+    "heartbeatSeconds": {
+      "type": "number",
+      "title": "Heartbeat / 心跳（秒）",
+      "description": "How often a session refreshes its own status file in auto mode. 60 by default, at least 15. / 自动模式下，会话多久刷新一次自己的状态文件。默认 60，最少 15。",
+      "default": 60
+    },
+    "refreshSeconds": {
+      "type": "number",
+      "title": "Refresh interval / 刷新间隔（秒）",
+      "description": "How often the pane rereads the status files. 30 by default, 10–600. / 面板多久重新读取一次状态文件。默认 30，范围 10–600。",
+      "default": 30,
+      "min": 10,
+      "max": 600
+    },
+    "staleMinutes": {
+      "type": "number",
+      "title": "Stale after / 过期时间（分钟）",
+      "description": "Helm Pane greys the data out once helm.json is older than this, or three times the writer's refresh interval if that is longer. 30 by default. / helm.json 比这个时间更旧时，Helm Pane 把数据显示为灰色；如果写入方刷新间隔的三倍更长，就按三倍算。默认 30。",
+      "default": 30
+    },
+    "sessionLinkPrefix": {
+      "type": "string",
+      "title": "Session link prefix / 会话链接前缀",
+      "description": "Deep link the Open button opens, followed by the session id. Default claude://claude.ai/epitaxy/. / 「打开」按钮打开的深层链接，后面接会话 id。默认 claude://claude.ai/epitaxy/。",
+      "default": "claude://claude.ai/epitaxy/"
+    },
+    "debug": {
+      "type": "boolean",
+      "title": "Diagnostics / 诊断",
+      "description": "Shows `/helm demo`, which swaps in sample data. Off for everyday use. / 显示 `/helm demo`，用于换成示例数据。默认关闭，日常使用保持关闭即可。",
+      "default": false
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "kind": "helm-projects",
+  "schemaVersion": "1.1",
+  "projects": [
+    {
+      "name": "Relay",
+      "match": [
+        {
+          "git": "~/code/relay/.git"
+        },
+        {
+          "session": "local_00000000-0000-4000-8000-00000000c001"
+        }
+      ],
+      "statusProjectId": "relay",
+      "order": 2,
+      "master": "local_00000000-0000-4000-8000-00000000b000",
+      "version": "v1.8.2"
+    },
+    {
+      "match": [
+        {
+          "cwd": "/home/example/notes/website"
+        }
+      ]
+    }
+  ]
+}

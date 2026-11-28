@@ -1,0 +1,12 @@
+{
+  "kind": "beacon",
+  "schemaVersion": "1.1",
+  "sessionId": "00000000-0000-4000-8000-00000000c001",
+  "cwd": "notes/relay",
+  "state": "idle",
+  "startedAt": "2026-03-05T09:25:00Z",
+  "completedTurns": 0,
+  "heartbeatAt": "2026-03-05T09:29:30Z",
+  "heartbeatSeconds": 60,
+  "helmVersion": "0.1.6"
+}

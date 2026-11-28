@@ -1,0 +1,14 @@
+{
+  "kind": "stuck-incident",
+  "schemaVersion": "1.1",
+  "workerSessionId": "00000000-0000-4000-8000-00000000c001",
+  "masterSessionId": "00000000-0000-4000-8000-00000000c000",
+  "projectKey": "cwd:/home/example/notes/relay",
+  "detectedAt": "2026-03-05T09:41:00Z",
+  "workerStoppedAt": "2026-03-05T09:30:00Z",
+  "masterLastActivityAt": "2026-03-05T09:25:00Z",
+  "nudged": true,
+  "escalated": false,
+  "mode": "shadow",
+  "nudgedAt": "2026-03-05T09:41:05Z"
+}

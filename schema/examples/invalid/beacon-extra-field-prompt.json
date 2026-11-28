@@ -1,0 +1,24 @@
+{
+  "kind": "beacon",
+  "schemaVersion": "1.1",
+  "sessionId": "00000000-0000-4000-8000-00000000a001",
+  "hostSessionId": "local_00000000-0000-4000-8000-00000000a001",
+  "isChild": true,
+  "entrypoint": "desktop",
+  "pid": 41001,
+  "cwd": "/home/example/code/inkwell-worktrees/android-merge",
+  "git": {
+    "commonDir": "/home/example/code/inkwell/.git",
+    "topLevel": "/home/example/code/inkwell-worktrees/android-merge"
+  },
+  "state": "running",
+  "startedAt": "2026-03-05T09:00:00Z",
+  "turnStartedAt": "2026-03-05T09:28:00Z",
+  "turnEndedAt": "2026-03-05T09:20:00Z",
+  "lastTurnReason": "answer",
+  "completedTurns": 2,
+  "heartbeatAt": "2026-03-05T09:30:00Z",
+  "heartbeatSeconds": 60,
+  "helmVersion": "0.1.6",
+  "prompt": "Please fix sync"
+}

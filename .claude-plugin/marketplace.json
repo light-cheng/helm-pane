@@ -1,0 +1,16 @@
+{
+  "name": "helm-pane",
+  "owner": {
+    "name": "light-cheng"
+  },
+  "metadata": {
+    "description": "Helm Pane: projects and sessions at a glance, in a sidebar pane. / Helm Pane：在侧栏一眼看清各项目和会话的进度。"
+  },
+  "plugins": [
+    {
+      "name": "helm",
+      "source": "./",
+      "description": "Projects and sessions at a glance, in a sidebar pane. / 在侧栏一眼看清各项目和会话的进度。"
+    }
+  ]
+}

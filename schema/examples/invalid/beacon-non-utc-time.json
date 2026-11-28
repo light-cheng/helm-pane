@@ -1,0 +1,22 @@
+{
+  "kind": "beacon",
+  "schemaVersion": "1.1",
+  "sessionId": "00000000-0000-4000-8000-00000000a000",
+  "hostSessionId": "local_00000000-0000-4000-8000-00000000a000",
+  "entrypoint": "desktop",
+  "pid": 41000,
+  "cwd": "/home/example/code/inkwell",
+  "git": {
+    "commonDir": "/home/example/code/inkwell/.git",
+    "topLevel": "/home/example/code/inkwell"
+  },
+  "state": "idle",
+  "startedAt": "2026-03-05T08:00:00Z",
+  "turnStartedAt": "2026-03-05T09:10:00Z",
+  "turnEndedAt": "2026-03-05T09:12:00Z",
+  "lastTurnReason": "answer",
+  "completedTurns": 7,
+  "heartbeatAt": "2026-03-05T17:30:00+08:00",
+  "heartbeatSeconds": 60,
+  "helmVersion": "0.1.6"
+}

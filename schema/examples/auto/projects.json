@@ -1,0 +1,28 @@
+{
+  "kind": "helm-projects",
+  "schemaVersion": "1.0",
+  "projects": [
+    {
+      "name": "Inkwell",
+      "match": [
+        {
+          "git": "~/code/inkwell/.git"
+        },
+        {
+          "cwd": "~/notes/inkwell"
+        }
+      ],
+      "statusProjectId": "inkwell",
+      "order": 1
+    },
+    {
+      "name": "Scratch",
+      "match": [
+        {
+          "cwd": "~/tmp"
+        }
+      ],
+      "hidden": true
+    }
+  ]
+}

@@ -1,0 +1,104 @@
+{
+  "kind": "status",
+  "schemaVersion": "1.0",
+  "updatedAt": "2026-03-04T10:00:00Z",
+  "writerSessionId": "local_00000000-0000-4000-8000-000000000001",
+  "refreshIntervalSeconds": 600,
+  "attention": [
+    {
+      "id": "stuck-b001",
+      "type": "possibly-stuck",
+      "projectId": "relay",
+      "title": "Relay \"Webhook format research\" stopped 60 minutes ago; the master has not picked it up",
+      "detail": "The worker stopped at 09:00. Helm nudged the Relay master once at 09:11; nothing since.",
+      "target": { "type": "session", "sessionId": "local_00000000-0000-4000-8000-00000000b000" },
+      "createdAt": "2026-03-04T09:22:00Z"
+    }
+  ],
+  "projects": [
+    {
+      "id": "inkwell",
+      "name": "Inkwell",
+      "version": "v2.3.0",
+      "collapsedByDefault": false,
+      "repoUrl": "https://github.com/example-org/inkwell",
+      "masterSessionId": "local_00000000-0000-4000-8000-00000000a000",
+      "features": [
+        { "id": "tags", "title": "Tag notes and filter by tag", "status": "shipped" }
+      ],
+      "sessions": [
+        {
+          "sessionId": "local_00000000-0000-4000-8000-00000000a000",
+          "title": "★ Inkwell master",
+          "role": "project-master",
+          "status": "waiting",
+          "stoppedAt": "2026-03-04T09:25:00Z",
+          "lastActivityAt": "2026-03-04T09:25:00Z"
+        },
+        {
+          "sessionId": "local_00000000-0000-4000-8000-00000000a005",
+          "title": "Fill in the docs",
+          "role": "worker",
+          "masterSessionId": "local_00000000-0000-4000-8000-00000000a000",
+          "status": "waiting",
+          "doing": "Reported, waiting for the master to review",
+          "nextDeliverable": "README update",
+          "stoppedAt": "2026-03-04T09:30:00Z",
+          "lastActivityAt": "2026-03-04T09:30:00Z",
+          "stuck": {
+            "detectedAt": "2026-03-04T09:41:00Z",
+            "workerStoppedAt": "2026-03-04T09:30:00Z",
+            "masterLastActivityAt": "2026-03-04T09:25:00Z",
+            "nudged": true,
+            "nudgedAt": "2026-03-04T09:41:00Z",
+            "escalated": false,
+            "escalatedAt": null
+          }
+        }
+      ],
+      "recentChanges": [],
+      "issues": []
+    },
+    {
+      "id": "relay",
+      "name": "Relay",
+      "version": "v1.8.2",
+      "collapsedByDefault": false,
+      "repoUrl": "https://github.com/example-org/relay",
+      "masterSessionId": "local_00000000-0000-4000-8000-00000000b000",
+      "features": [],
+      "sessions": [
+        {
+          "sessionId": "local_00000000-0000-4000-8000-00000000b000",
+          "title": "★ Relay master",
+          "role": "project-master",
+          "status": "waiting",
+          "stoppedAt": "2026-03-04T08:50:00Z",
+          "lastActivityAt": "2026-03-04T08:50:00Z"
+        },
+        {
+          "sessionId": "local_00000000-0000-4000-8000-00000000b001",
+          "title": "Webhook format research",
+          "role": "worker",
+          "masterSessionId": "local_00000000-0000-4000-8000-00000000b000",
+          "status": "waiting",
+          "doing": "Research write-up is done",
+          "nextDeliverable": "Format comparison notes",
+          "stoppedAt": "2026-03-04T09:00:00Z",
+          "lastActivityAt": "2026-03-04T09:00:00Z",
+          "stuck": {
+            "detectedAt": "2026-03-04T09:11:00Z",
+            "workerStoppedAt": "2026-03-04T09:00:00Z",
+            "masterLastActivityAt": "2026-03-04T08:50:00Z",
+            "nudged": true,
+            "nudgedAt": "2026-03-04T09:11:00Z",
+            "escalated": true,
+            "escalatedAt": "2026-03-04T09:22:00Z"
+          }
+        }
+      ],
+      "recentChanges": [],
+      "issues": []
+    }
+  ]
+}

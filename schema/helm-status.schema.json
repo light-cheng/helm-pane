@@ -1,0 +1,1319 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://helm.invalid/schema/helm-status.schema.json",
+  "title": "Helm status files",
+  "description": "Helm 的状态文件共用一个 schema，按 kind 分派。状态根目录下（v1.0）：helm.json（kind=status）、current-master.json（kind=current-master）、questions/<id>.json（kind=question）。Helm 数据目录的 auto/ 下（v1.1 新增）：beacons/b-<sessionId>.json（kind=beacon）、stuck/<incidentId>.json（kind=stuck-incident）、projects.json（kind=helm-projects）。schemaVersion 1.3（1.2 给问题文件的 delivery 加了可选的 route；1.3 给 stuck-incident 的 masterBeacon 加了 dormant，stuck-incident 本身保留、未使用）。",
+  "type": "object",
+  "required": [
+    "kind",
+    "schemaVersion"
+  ],
+  "properties": {
+    "kind": {
+      "enum": [
+        "status",
+        "current-master",
+        "question",
+        "beacon",
+        "stuck-incident",
+        "helm-projects"
+      ]
+    },
+    "schemaVersion": {
+      "$ref": "#/$defs/schemaVersion"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "status"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/statusFile"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "current-master"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/currentMasterFile"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "question"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/questionFile"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "beacon"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/beaconFile"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "stuck-incident"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/stuckIncidentFile"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "helm-projects"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/helmProjectsFile"
+      }
+    }
+  ],
+  "$defs": {
+    "schemaVersion": {
+      "description": "MAJOR.MINOR。本 schema 描述 1.3，接受任何 1.x。",
+      "type": "string",
+      "pattern": "^1\\.(0|[1-9][0-9]*)$"
+    },
+    "timestamp": {
+      "description": "RFC 3339 时间，必须带时区（推荐 UTC 的 Z）。",
+      "type": "string",
+      "format": "date-time"
+    },
+    "sessionId": {
+      "description": "Claude Code 会话 id，原样存放，Helm 不解析其格式。",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "slug": {
+      "description": "文件内唯一的短 id，用于互相引用。",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "shortText": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "longText": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000
+    },
+    "httpUrl": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https?://"
+    },
+    "target": {
+      "description": "跳转目标：打开某个会话，或打开某个 URL。",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "sessionId"
+          ],
+          "properties": {
+            "type": {
+              "const": "session"
+            },
+            "sessionId": {
+              "$ref": "#/$defs/sessionId"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "type",
+            "url"
+          ],
+          "properties": {
+            "type": {
+              "const": "url"
+            },
+            "url": {
+              "$ref": "#/$defs/httpUrl"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "statusFile": {
+      "description": "status/helm.json：主体数据，只由现任主控写。",
+      "type": "object",
+      "required": [
+        "kind",
+        "schemaVersion",
+        "updatedAt",
+        "writerSessionId",
+        "attention",
+        "projects"
+      ],
+      "properties": {
+        "kind": {
+          "const": "status"
+        },
+        "schemaVersion": {
+          "$ref": "#/$defs/schemaVersion"
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/timestamp",
+          "description": "主控最后一次完整写入的时间。Helm 用它判断数据是否过期。"
+        },
+        "writerSessionId": {
+          "$ref": "#/$defs/sessionId",
+          "description": "写下这份文件的主控会话 id。"
+        },
+        "refreshIntervalSeconds": {
+          "description": "写入方承诺的大致刷新间隔。Helm 可用它推算过期阈值；缺省时用 mod 配置里的阈值。",
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 86400
+        },
+        "attention": {
+          "description": "等你处理：跨项目汇总，按数组顺序显示。",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/attentionItem"
+          }
+        },
+        "projects": {
+          "description": "项目块，按数组顺序上下排列。",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/project"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "attentionItem": {
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "title",
+        "target",
+        "createdAt"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/slug"
+        },
+        "type": {
+          "description": "card=有张卡片要用户点；pr-merge=PR 等用户「合并」；decision=要用户做的决定；possibly-stuck=卡住检查升级上来的。",
+          "enum": [
+            "card",
+            "pr-merge",
+            "decision",
+            "possibly-stuck"
+          ]
+        },
+        "projectId": {
+          "description": "所属项目的 id；跨项目事项可省略。",
+          "$ref": "#/$defs/slug"
+        },
+        "title": {
+          "$ref": "#/$defs/shortText"
+        },
+        "detail": {
+          "$ref": "#/$defs/longText"
+        },
+        "target": {
+          "$ref": "#/$defs/target"
+        },
+        "createdAt": {
+          "$ref": "#/$defs/timestamp"
+        }
+      },
+      "additionalProperties": false
+    },
+    "project": {
+      "type": "object",
+      "required": [
+        "id",
+        "name",
+        "collapsedByDefault",
+        "features",
+        "sessions",
+        "recentChanges",
+        "issues"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/slug"
+        },
+        "name": {
+          "$ref": "#/$defs/shortText"
+        },
+        "version": {
+          "description": "当前已发布版本，原样显示。未发布用 null。",
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 40
+        },
+        "collapsedByDefault": {
+          "description": "Helm 首次显示时是否折叠。用户在 Helm 里手动折叠的状态由 Helm 自己记，不回写本文件。",
+          "type": "boolean"
+        },
+        "repoUrl": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/httpUrl"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "masterSessionId": {
+          "description": "该项目现任项目主控的会话 id；还没有项目主控时为 null。",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/sessionId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "features": {
+          "description": "它要解决什么：多条特性，按数组顺序显示。",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/feature"
+          }
+        },
+        "sessions": {
+          "description": "该项目的项目主控和 worker。Helm 只把 worker 中 running / waiting / external 的列进「谁在干活」。",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/session"
+          }
+        },
+        "recentChanges": {
+          "description": "近期优化与修复。Helm 按 date 倒序显示，写入方不必排序。",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/recentChange"
+          }
+        },
+        "issues": {
+          "description": "Bug 与分歧点。",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/issue"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "feature": {
+      "description": "一条特性：写它解决的痛点，不写进度百分比。",
+      "type": "object",
+      "required": [
+        "id",
+        "title",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/slug"
+        },
+        "title": {
+          "description": "这条特性解决的痛点，一行能读完。",
+          "$ref": "#/$defs/shortText"
+        },
+        "status": {
+          "description": "shipped=已落地；needs-verification=做完待验证；planned=计划中。",
+          "enum": [
+            "shipped",
+            "needs-verification",
+            "planned"
+          ]
+        },
+        "note": {
+          "description": "行尾小标签，比如还差哪一步验证。",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        }
+      },
+      "additionalProperties": false
+    },
+    "session": {
+      "type": "object",
+      "required": [
+        "sessionId",
+        "title",
+        "role",
+        "status"
+      ],
+      "properties": {
+        "sessionId": {
+          "$ref": "#/$defs/sessionId"
+        },
+        "title": {
+          "$ref": "#/$defs/shortText"
+        },
+        "role": {
+          "enum": [
+            "project-master",
+            "worker"
+          ]
+        },
+        "masterSessionId": {
+          "description": "worker 所属项目主控的会话 id。worker 必填。",
+          "$ref": "#/$defs/sessionId"
+        },
+        "status": {
+          "description": "running=在跑；waiting=在等待（回合已结束，等主控或用户）；external=等外部（CI、审核、第三方）；stopped=已停止。",
+          "enum": [
+            "running",
+            "waiting",
+            "external",
+            "stopped"
+          ]
+        },
+        "doing": {
+          "description": "在做什么，一行。",
+          "$ref": "#/$defs/shortText"
+        },
+        "nextDeliverable": {
+          "description": "下一个交付物，一行。",
+          "$ref": "#/$defs/shortText"
+        },
+        "stoppedAt": {
+          "description": "这个会话最近一次结束回合的时间。status 为 running 时应为 null。卡住检查用 worker 的这个值。",
+          "oneOf": [
+            {
+              "$ref": "#/$defs/timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "lastActivityAt": {
+          "description": "这个会话最后一次有动作（发消息、调工具、结束回合）的时间。卡住检查用项目主控的这个值。",
+          "$ref": "#/$defs/timestamp"
+        },
+        "stuck": {
+          "$ref": "#/$defs/stuckCheck"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "role": {
+                "const": "worker"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "masterSessionId"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "role": {
+                "const": "project-master"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "stuck"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "running"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "stoppedAt": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "stuckCheck": {
+      "description": "主控做的机械卡住检查的记录，只挂在 worker 上。没有疑似卡住时省略整个字段。",
+      "type": "object",
+      "required": [
+        "detectedAt",
+        "workerStoppedAt",
+        "masterLastActivityAt",
+        "nudged",
+        "escalated"
+      ],
+      "properties": {
+        "detectedAt": {
+          "description": "首次判定为疑似卡住的时间。",
+          "$ref": "#/$defs/timestamp"
+        },
+        "workerStoppedAt": {
+          "description": "判定时 worker 的 stoppedAt。",
+          "$ref": "#/$defs/timestamp"
+        },
+        "masterLastActivityAt": {
+          "description": "判定时项目主控的 lastActivityAt（早于 workerStoppedAt 也照记）。",
+          "$ref": "#/$defs/timestamp"
+        },
+        "nudged": {
+          "description": "是否已自动提醒过项目主控一次。",
+          "type": "boolean"
+        },
+        "nudgedAt": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "escalated": {
+          "description": "提醒后仍无动作、已在 attention 里加 possibly-stuck 条目。",
+          "type": "boolean"
+        },
+        "escalatedAt": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/timestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "nudged": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "nudgedAt"
+            ],
+            "properties": {
+              "nudgedAt": {
+                "$ref": "#/$defs/timestamp"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "escalated": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "escalatedAt"
+            ],
+            "properties": {
+              "nudged": {
+                "const": true
+              },
+              "escalatedAt": {
+                "$ref": "#/$defs/timestamp"
+              }
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "recentChange": {
+      "type": "object",
+      "required": [
+        "date",
+        "description",
+        "source"
+      ],
+      "properties": {
+        "date": {
+          "type": "string",
+          "format": "date"
+        },
+        "description": {
+          "$ref": "#/$defs/shortText"
+        },
+        "source": {
+          "description": "pr=已合并的 PR；session-report=会话汇报。",
+          "enum": [
+            "pr",
+            "session-report"
+          ]
+        },
+        "url": {
+          "$ref": "#/$defs/httpUrl"
+        },
+        "sessionId": {
+          "description": "来源是会话汇报时，汇报的会话。",
+          "$ref": "#/$defs/sessionId"
+        }
+      },
+      "additionalProperties": false
+    },
+    "issue": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "title"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/slug"
+        },
+        "kind": {
+          "description": "bug=真 bug（红）；discussion=待讨论的分歧点（紫，可一键问主控）。",
+          "enum": [
+            "bug",
+            "discussion"
+          ]
+        },
+        "title": {
+          "$ref": "#/$defs/shortText"
+        },
+        "detail": {
+          "description": "分歧点一键带去问主控时，附在问题里的背景。",
+          "$ref": "#/$defs/longText"
+        },
+        "url": {
+          "$ref": "#/$defs/httpUrl"
+        },
+        "createdAt": {
+          "$ref": "#/$defs/timestamp"
+        }
+      },
+      "additionalProperties": false
+    },
+    "currentMasterFile": {
+      "description": "status/current-master.json：现任主控。只由主控写；新主控接手第一步就改它。",
+      "type": "object",
+      "required": [
+        "kind",
+        "schemaVersion",
+        "sessionId",
+        "since"
+      ],
+      "properties": {
+        "kind": {
+          "const": "current-master"
+        },
+        "schemaVersion": {
+          "$ref": "#/$defs/schemaVersion"
+        },
+        "sessionId": {
+          "$ref": "#/$defs/sessionId"
+        },
+        "since": {
+          "description": "接任时间。",
+          "$ref": "#/$defs/timestamp"
+        },
+        "previousSessionId": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/sessionId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "handover": {
+          "description": "换届进度。completedAt 为 null 时 Helm 显示「换届中」。",
+          "type": "object",
+          "required": [
+            "startedAt",
+            "completedAt"
+          ],
+          "properties": {
+            "startedAt": {
+              "$ref": "#/$defs/timestamp"
+            },
+            "completedAt": {
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/timestamp"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "questionFile": {
+      "description": "status/questions/<id>.json：一题一个文件。Helm 创建（pending），主控回答（answered）。",
+      "type": "object",
+      "required": [
+        "kind",
+        "schemaVersion",
+        "id",
+        "createdAt",
+        "text",
+        "source",
+        "status",
+        "delivery",
+        "answer"
+      ],
+      "properties": {
+        "kind": {
+          "const": "question"
+        },
+        "schemaVersion": {
+          "$ref": "#/$defs/schemaVersion"
+        },
+        "id": {
+          "description": "与文件名一致（不含 .json）。",
+          "type": "string",
+          "pattern": "^q-[0-9]{8}T[0-9]{6}Z-[a-z0-9]{4,12}$"
+        },
+        "createdAt": {
+          "$ref": "#/$defs/timestamp"
+        },
+        "text": {
+          "$ref": "#/$defs/longText"
+        },
+        "source": {
+          "oneOf": [
+            {
+              "description": "用户在底部输入框里输入的。",
+              "type": "object",
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "const": "input"
+                },
+                "projectId": {
+                  "description": "提问时用户展开着的项目（可选，仅作上下文）。",
+                  "$ref": "#/$defs/slug"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "description": "从某个分歧点一键带过去的。",
+              "type": "object",
+              "required": [
+                "type",
+                "projectId",
+                "issueId"
+              ],
+              "properties": {
+                "type": {
+                  "const": "discussion"
+                },
+                "projectId": {
+                  "$ref": "#/$defs/slug"
+                },
+                "issueId": {
+                  "$ref": "#/$defs/slug"
+                }
+              },
+              "additionalProperties": false
+            }
+          ]
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "answered"
+          ]
+        },
+        "delivery": {
+          "description": "Helm 用 session.send 投递的记录。投递失败或当时没有现任主控时为 null；新主控接手时照样会处理。",
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "sentToSessionId",
+                "sentAt"
+              ],
+              "properties": {
+                "sentToSessionId": {
+                  "$ref": "#/$defs/sessionId"
+                },
+                "sentAt": {
+                  "$ref": "#/$defs/timestamp"
+                },
+                "route": {
+                  "description": "v1.2 新增，可选。这次是经哪条路径送达的：local=按 local_ 会话 id 直接送达；bridge=local 失败后，经桌面记录里的 Remote Control 地址送达。只记路径，不存 Remote Control 地址本身。",
+                  "enum": [
+                    "local",
+                    "bridge"
+                  ]
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "answer": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": [
+                "text",
+                "answeredAt",
+                "answeredBySessionId"
+              ],
+              "properties": {
+                "text": {
+                  "$ref": "#/$defs/longText"
+                },
+                "answeredAt": {
+                  "$ref": "#/$defs/timestamp"
+                },
+                "answeredBySessionId": {
+                  "$ref": "#/$defs/sessionId"
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "answered"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "answer": {
+                "type": "object"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "answer": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "utcTimestamp": {
+      "description": "v1.1 新 kind 用的时间：RFC 3339 UTC，精确到秒，形如 2026-03-05T09:30:00Z。",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "absolutePath": {
+      "description": "本机绝对路径：以 / 开头，或 Windows 的盘符路径、UNC 路径。",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "pattern": "^(/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+    },
+    "matchPath": {
+      "description": "projects.json 里的路径：绝对路径，或以 ~ 开头表示家目录。",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "pattern": "^(~(/|$)|/|[A-Za-z]:[\\\\/]|\\\\\\\\)"
+    },
+    "beaconFile": {
+      "description": "auto/beacons/b-<sessionId>.json：一个会话一个信标，只由该会话自己的 Helm 写。字段白名单见 docs/design.md 2.2 和 6.3，白名单外的字段一律拒绝。",
+      "type": "object",
+      "required": [
+        "kind",
+        "schemaVersion",
+        "sessionId",
+        "cwd",
+        "state",
+        "startedAt",
+        "completedTurns",
+        "heartbeatAt",
+        "heartbeatSeconds",
+        "helmVersion"
+      ],
+      "properties": {
+        "kind": {
+          "const": "beacon"
+        },
+        "schemaVersion": {
+          "$ref": "#/$defs/schemaVersion"
+        },
+        "sessionId": {
+          "description": "引擎的会话 id（$.session.id()）。",
+          "$ref": "#/$defs/sessionId"
+        },
+        "hostSessionId": {
+          "description": "桌面的会话 id（CLAUDE_CODE_HOST_SESSION_ID）。",
+          "$ref": "#/$defs/sessionId"
+        },
+        "isChild": {
+          "description": "本会话由别的会话派生（CLAUDE_CODE_CHILD_SESSION = 1）。拿不到父会话 id，只记标志。",
+          "type": "boolean"
+        },
+        "entrypoint": {
+          "description": "CLAUDE_CODE_ENTRYPOINT 映射后的值，不存原文。",
+          "enum": [
+            "cli",
+            "desktop",
+            "sdk",
+            "other"
+          ]
+        },
+        "pid": {
+          "description": "引擎进程 id（CLAUDE_PID），用来判断进程是否已死。",
+          "type": "integer",
+          "minimum": 1
+        },
+        "cwd": {
+          "description": "$.session.cwd()。",
+          "$ref": "#/$defs/absolutePath"
+        },
+        "git": {
+          "description": "会话启动时 git rev-parse 的结果。不在仓库里或没装 git 时不写。",
+          "type": "object",
+          "required": [
+            "commonDir",
+            "topLevel"
+          ],
+          "properties": {
+            "commonDir": {
+              "$ref": "#/$defs/absolutePath"
+            },
+            "topLevel": {
+              "$ref": "#/$defs/absolutePath"
+            }
+          },
+          "additionalProperties": false
+        },
+        "state": {
+          "description": "running=主循环一轮正在跑；idle=一轮已结束，等输入；ended=会话已结束。",
+          "enum": [
+            "running",
+            "idle",
+            "ended"
+          ]
+        },
+        "startedAt": {
+          "description": "本信标创建的时间。",
+          "$ref": "#/$defs/utcTimestamp"
+        },
+        "turnStartedAt": {
+          "description": "最近一次主循环 turn.start。",
+          "$ref": "#/$defs/utcTimestamp"
+        },
+        "turnEndedAt": {
+          "description": "最近一次主循环 turn.complete，即停止时间。",
+          "$ref": "#/$defs/utcTimestamp"
+        },
+        "lastTurnReason": {
+          "description": "最近一次 turn.complete 的 reason。",
+          "enum": [
+            "answer",
+            "aborted",
+            "refusal",
+            "error"
+          ]
+        },
+        "completedTurns": {
+          "description": "本信标期间完成的主循环轮数。",
+          "type": "integer",
+          "minimum": 0
+        },
+        "endedAt": {
+          "description": "state = ended 时必填。",
+          "$ref": "#/$defs/utcTimestamp"
+        },
+        "endReason": {
+          "description": "session.end 的 reason。",
+          "enum": [
+            "prompt_input_exit",
+            "clear",
+            "resume",
+            "logout",
+            "other"
+          ]
+        },
+        "heartbeatAt": {
+          "description": "最近一次心跳写入。",
+          "$ref": "#/$defs/utcTimestamp"
+        },
+        "heartbeatSeconds": {
+          "description": "写入方承诺的心跳间隔，最小 15。",
+          "type": "integer",
+          "minimum": 15
+        },
+        "helmVersion": {
+          "description": "写入方 Helm 的 plugin.json 版本号。",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "ended"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "endedAt"
+            ]
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "stuckIncidentFile": {
+      "description": "auto/stuck/<incidentId>.json：自动模式的卡住事件，字段和 v1.0 的 sessions[].stuck 对齐。字段白名单见 docs/design.md 6.3。（v1.3 起保留，未使用：卡住检查改为各主控自查，不再写事件文件。）",
+      "type": "object",
+      "required": [
+        "kind",
+        "schemaVersion",
+        "workerSessionId",
+        "masterSessionId",
+        "projectKey",
+        "detectedAt",
+        "workerStoppedAt",
+        "masterLastActivityAt",
+        "nudged",
+        "escalated",
+        "mode"
+      ],
+      "properties": {
+        "kind": {
+          "const": "stuck-incident"
+        },
+        "schemaVersion": {
+          "$ref": "#/$defs/schemaVersion"
+        },
+        "workerSessionId": {
+          "$ref": "#/$defs/sessionId"
+        },
+        "masterSessionId": {
+          "description": "收提醒的项目主控（优先 hostSessionId）。",
+          "$ref": "#/$defs/sessionId"
+        },
+        "projectKey": {
+          "description": "归组得到的项目键，通常是 git:<commonDir> 或 cwd:<cwd>。",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4200
+        },
+        "detectedAt": {
+          "$ref": "#/$defs/utcTimestamp"
+        },
+        "workerStoppedAt": {
+          "description": "等于 worker 信标的 turnEndedAt。",
+          "$ref": "#/$defs/utcTimestamp"
+        },
+        "masterLastActivityAt": {
+          "description": "判定那一刻项目主控的 lastActivityAt。",
+          "$ref": "#/$defs/utcTimestamp"
+        },
+        "nudged": {
+          "type": "boolean"
+        },
+        "nudgedAt": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/utcTimestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "escalated": {
+          "type": "boolean"
+        },
+        "escalatedAt": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/utcTimestamp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "nudgeError": {
+          "description": "提醒没送达时引擎给的拒绝原因，截到 80 字。",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "resolvedAt": {
+          "description": "事件解除的时间。",
+          "$ref": "#/$defs/utcTimestamp"
+        },
+        "mode": {
+          "description": "on=正常检查；shadow=只记录和比对，不提醒，也不上「等你处理」。",
+          "enum": [
+            "on",
+            "shadow"
+          ]
+        },
+        "masterBeacon": {
+          "description": "判定时项目主控信标的情况：fresh=心跳新鲜；stale-alive=信标过期但进程还在；dormant=主控休眠（app 退出过，引擎停了，桌面记录还在），改用桌面记录的 lastActivityAt 判定。见设计文档 3.1。",
+          "enum": [
+            "fresh",
+            "stale-alive",
+            "dormant"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "nudged": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "nudgedAt"
+            ],
+            "properties": {
+              "nudgedAt": {
+                "$ref": "#/$defs/utcTimestamp"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "escalated": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "escalatedAt"
+            ],
+            "properties": {
+              "nudged": {
+                "const": true
+              },
+              "escalatedAt": {
+                "$ref": "#/$defs/utcTimestamp"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "const": "shadow"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "nudged": {
+                "const": false
+              }
+            }
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "helmProjectsFile": {
+      "description": "auto/projects.json：用户手工改名、合并、隐藏自动项目。用户编辑，Helm 只读。字段见 docs/design.md 3.4。",
+      "type": "object",
+      "required": [
+        "kind",
+        "schemaVersion",
+        "projects"
+      ],
+      "properties": {
+        "kind": {
+          "const": "helm-projects"
+        },
+        "schemaVersion": {
+          "$ref": "#/$defs/schemaVersion"
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/helmProjectRule"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "helmProjectRule": {
+      "type": "object",
+      "required": [
+        "match"
+      ],
+      "properties": {
+        "name": {
+          "description": "改名。",
+          "$ref": "#/$defs/shortText"
+        },
+        "version": {
+          "description": "标题行显示的版本，原样显示。",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "match": {
+          "description": "任一条命中，会话就归到这个项目。至少一条。",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/projectMatch"
+          }
+        },
+        "statusProjectId": {
+          "description": "对上 helm.json 里的项目 id。",
+          "$ref": "#/$defs/slug"
+        },
+        "order": {
+          "description": "排序，越小越靠前，优先于自动排序。",
+          "type": "integer"
+        },
+        "hidden": {
+          "description": "隐藏这个项目。",
+          "type": "boolean"
+        },
+        "master": {
+          "description": "手工指定项目主控的会话 id，供卡住检查用。",
+          "$ref": "#/$defs/sessionId"
+        }
+      },
+      "additionalProperties": false
+    },
+    "projectMatch": {
+      "description": "一条匹配规则，三选一：git（commonDir）、cwd（目录本身或其下）、session（某一个会话 id）。",
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "git"
+          ],
+          "properties": {
+            "git": {
+              "$ref": "#/$defs/matchPath"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "cwd"
+          ],
+          "properties": {
+            "cwd": {
+              "$ref": "#/$defs/matchPath"
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": [
+            "session"
+          ],
+          "properties": {
+            "session": {
+              "$ref": "#/$defs/sessionId"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

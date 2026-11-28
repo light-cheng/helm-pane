@@ -1,0 +1,223 @@
+{
+  "kind": "status",
+  "schemaVersion": "1.0",
+  "updatedAt": "2026-03-04T09:30:00Z",
+  "writerSessionId": "local_00000000-0000-4000-8000-000000000001",
+  "refreshIntervalSeconds": 600,
+  "attention": [
+    {
+      "id": "relay-card-release",
+      "type": "card",
+      "projectId": "relay",
+      "title": "The Relay master has a card waiting for you",
+      "detail": "A New task card to release 1.8.3. Open it yourself, or reply \"go\".",
+      "target": {
+        "type": "session"
+      },
+      "createdAt": "2026-03-04T09:12:00Z"
+    },
+    {
+      "id": "inkwell-pr-412",
+      "type": "pr-merge",
+      "projectId": "inkwell",
+      "title": "Inkwell PR #412 is green, waiting for \"Merge\"",
+      "target": {
+        "type": "url",
+        "url": "https://github.com/example-org/inkwell/pull/412"
+      },
+      "createdAt": "2026-03-04T09:05:00Z"
+    },
+    {
+      "id": "inkwell-decide-import",
+      "type": "decision",
+      "projectId": "inkwell",
+      "title": "Ship Markdown import in 2.4 or 2.5",
+      "target": {
+        "type": "session",
+        "sessionId": "local_00000000-0000-4000-8000-00000000a000"
+      },
+      "createdAt": "2026-03-04T08:40:00Z"
+    }
+  ],
+  "projects": [
+    {
+      "id": "inkwell",
+      "name": "Inkwell",
+      "version": "v2.3.0",
+      "collapsedByDefault": false,
+      "repoUrl": "https://github.com/example-org/inkwell",
+      "masterSessionId": "local_00000000-0000-4000-8000-00000000a000",
+      "features": [
+        {
+          "id": "tags",
+          "title": "Tag notes and filter by tag",
+          "status": "shipped"
+        },
+        {
+          "id": "pinned",
+          "title": "Pin notes to the top of a notebook",
+          "status": "shipped"
+        },
+        {
+          "id": "merge",
+          "title": "Edits from two devices merge without loss",
+          "status": "needs-verification",
+          "note": "Android not retested"
+        },
+        {
+          "id": "md-import",
+          "title": "Import a folder of Markdown files",
+          "status": "planned"
+        }
+      ],
+      "sessions": [
+        {
+          "sessionId": "local_00000000-0000-4000-8000-00000000a000",
+          "title": "★ Inkwell master",
+          "role": "project-master",
+          "status": "waiting",
+          "doing": "Waiting for worker reports",
+          "stoppedAt": "2026-03-04T09:20:00Z",
+          "lastActivityAt": "2026-03-04T09:20:00Z"
+        },
+        {
+          "sessionId": "local_00000000-0000-4000-8000-00000000a001",
+          "title": "Fix merging on Android",
+          "role": "worker",
+          "masterSessionId": "local_00000000-0000-4000-8000-00000000a000",
+          "status": "running",
+          "doing": "Running CI",
+          "nextDeliverable": "PR + retest checklist",
+          "stoppedAt": null,
+          "lastActivityAt": "2026-03-04T09:29:00Z"
+        },
+        {
+          "sessionId": "local_00000000-0000-4000-8000-00000000a002",
+          "title": "App store review",
+          "role": "worker",
+          "masterSessionId": "local_00000000-0000-4000-8000-00000000a000",
+          "status": "external",
+          "doing": "Waiting on the store reviewers",
+          "nextDeliverable": "Approved store listing",
+          "stoppedAt": "2026-03-03T15:00:00Z",
+          "lastActivityAt": "2026-03-03T15:00:00Z"
+        },
+        {
+          "sessionId": "local_00000000-0000-4000-8000-00000000a003",
+          "title": "Tune the sync interval",
+          "role": "worker",
+          "masterSessionId": "local_00000000-0000-4000-8000-00000000a000",
+          "status": "waiting",
+          "doing": "Results for both intervals are in",
+          "nextDeliverable": "PR with the chosen interval",
+          "stoppedAt": "2026-03-04T09:25:00Z",
+          "lastActivityAt": "2026-03-04T09:25:00Z"
+        },
+        {
+          "sessionId": "local_00000000-0000-4000-8000-00000000a004",
+          "title": "Release 2.3.0",
+          "role": "worker",
+          "masterSessionId": "local_00000000-0000-4000-8000-00000000a000",
+          "status": "stopped",
+          "doing": "Released",
+          "stoppedAt": "2026-03-04T03:10:00Z",
+          "lastActivityAt": "2026-03-04T03:10:00Z"
+        }
+      ],
+      "recentChanges": [
+        {
+          "date": "2026-03-04",
+          "description": "Release 2.3.0",
+          "source": "pr",
+          "url": "https://github.com/example-org/inkwell/pull/409"
+        },
+        {
+          "date": "2026-03-04",
+          "description": "Default sync interval is now 5 minutes",
+          "source": "session-report",
+          "sessionId": "local_00000000-0000-4000-8000-00000000a003"
+        },
+        {
+          "date": "2026-03-03",
+          "description": "Smooth scrolling in note lists with 10,000 notes",
+          "source": "pr",
+          "url": "https://github.com/example-org/inkwell/pull/401"
+        }
+      ],
+      "issues": [
+        {
+          "id": "font-reset",
+          "kind": "bug",
+          "title": "Font size resets after an update",
+          "url": "https://github.com/example-org/inkwell/issues/388",
+          "createdAt": "2026-03-03T10:00:00Z"
+        },
+        {
+          "id": "trash-in-search",
+          "kind": "discussion",
+          "title": "Should notes in Trash show up in search?",
+          "detail": "Leaving them out keeps results clean, but people may lose track of old notes.",
+          "createdAt": "2026-03-04T07:30:00Z"
+        }
+      ]
+    },
+    {
+      "id": "relay",
+      "name": "Relay",
+      "version": "v1.8.2",
+      "collapsedByDefault": true,
+      "repoUrl": "https://github.com/example-org/relay",
+      "masterSessionId": "local_00000000-0000-4000-8000-00000000b000",
+      "features": [
+        {
+          "id": "e2e",
+          "title": "End-to-end encryption for every notebook",
+          "status": "shipped"
+        },
+        {
+          "id": "webhooks",
+          "title": "Webhooks for third-party apps",
+          "status": "planned"
+        }
+      ],
+      "sessions": [
+        {
+          "sessionId": "local_00000000-0000-4000-8000-00000000b000",
+          "title": "★ Relay master",
+          "role": "project-master",
+          "status": "waiting",
+          "doing": "Waiting for you to open the release card",
+          "stoppedAt": "2026-03-04T09:12:00Z",
+          "lastActivityAt": "2026-03-04T09:12:00Z"
+        }
+      ],
+      "recentChanges": [
+        {
+          "date": "2026-03-02",
+          "description": "Release 1.8.2",
+          "source": "pr",
+          "url": "https://github.com/example-org/relay/pull/157"
+        }
+      ],
+      "issues": []
+    },
+    {
+      "id": "website",
+      "name": "Website",
+      "version": null,
+      "collapsedByDefault": true,
+      "repoUrl": null,
+      "masterSessionId": null,
+      "features": [
+        {
+          "id": "changelog-page",
+          "title": "Build the changelog page from release notes",
+          "status": "planned"
+        }
+      ],
+      "sessions": [],
+      "recentChanges": [],
+      "issues": []
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "kind": "current-master",
+  "schemaVersion": "1.0",
+  "sessionId": "local_00000000-0000-4000-8000-000000000001",
+  "since": "2026-03-03 08:00",
+  "previousSessionId": null,
+  "handover": {
+    "startedAt": "2026-03-03T08:00:00Z",
+    "completedAt": "2026-03-03T08:06:00Z"
+  }
+}
