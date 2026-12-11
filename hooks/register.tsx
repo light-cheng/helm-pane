@@ -79,6 +79,7 @@ async function refresh($: EngineInterface, cfg: Config, isClean = false) {
     next.auto = {
       isEnabled: true,
       ...(found.unavailable ? { unavailable: found.unavailable } : {}),
+      ...(found.recordsMissing ? { recordsMissing: found.recordsMissing } : {}),
       ...(found.recordsError ? { recordsError: true } : {}),
       liveCount: shown?.liveCount ?? found.sessions.filter(s => s.liveness === 'fresh').length,
       sessions: found.sessions,
@@ -228,6 +229,8 @@ async function describeProjects($: EngineInterface, cfg: Config) {
         ? w.projAutoUnavailable(auto.unavailable)
         : w.projAutoOn(auto?.sessions.length ?? 0, auto?.liveCount ?? 0, auto?.stuck.length ?? 0),
   )
+  // debug: without a session's record, what spawned it is unknown too
+  if (cfg.isDebug && auto?.recordsMissing) lines.push(w.projRecordsMissing(auto.recordsMissing))
   if (r.isPresent && !r.invalid)
     lines.push(
       r.rules.length === 0

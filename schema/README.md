@@ -83,7 +83,7 @@ Helm 是 Claude Code 的侧栏 mod，汇总显示多个项目的进度。mod 读
 | `masterSessionId` | 否 | 现任项目主控；还没有时写 `null` |
 | `features` / `sessions` / `recentChanges` / `issues` | 是 | 都可以是空数组 |
 
-标题行上「空闲 / N 个会话在干活」**由 Helm 计算**：统计 `role = worker` 且 `status` 为 `running`、`waiting` 或 `external` 的会话数，计数为 0 时显示「空闲」。状态文件不存这个数，以免它和会话列表对不上。
+标题行上「空闲 / N 个会话在干活」**由 Helm 计算**：统计 `role = worker` 且 `status` 为 `running`、`waiting` 或 `external` 的会话数，计数为 0 时显示「空闲」；其中有 `waiting` 时改为分开计数，例如「1 个在跑 · 1 个在等」。状态文件不存这个数，以免它和会话列表对不上。
 
 ### 3.3 它要解决什么 `features[]`
 

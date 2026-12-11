@@ -117,7 +117,7 @@ Helm 需要知道谁是主控：
 | 配置项 | 默认值 | 含义 |
 | --- | --- | --- |
 | `statusRoot` | 空 | 放 `helm.json`、`current-master.json` 和 `questions/` 的文件夹（主控模式）。留空就只用自动模式。支持 `~` |
-| `language` | `auto` | 可选 `auto`、`en`、`zh`，决定 Pane、`/helm` 回复，以及 Helm 附进主控上下文的那段文字用什么语言。`auto` 先看 Claude Code 的 `language` 设置；没有设置时，取 `LC_ALL`、`LC_MESSAGES`、`LANG` 中第一个有值的（`C` 和 `POSIX` 当作没设）。值以 `zh` 开头就用中文，否则用英文。`helm.json` 里的文字原样显示 |
+| `language` | `auto` | 可选 `auto`、`en`、`zh`，决定 Pane、`/helm` 回复，以及 Helm 附进主控上下文的那段文字用什么语言。`en` 始终用英文，`zh` 始终用中文。`auto` 按这个顺序看：先看 Claude Code 自己的 `language` 设置，再看 `LC_ALL`、`LC_MESSAGES`、`LANG`（取第一个有值的，`C` 和 `POSIX` 当作没设），都没有就用英文。值以 `zh` 开头（或写的是中文，比如 `chinese`、`中文`）用中文，其他值一律用英文。`auto` 不看桌面 app 的显示语言：app 显示英文，但 `LANG` 是 `zh_CN.UTF-8`，这里照样是中文。`helm.json` 里的文字原样显示 |
 | `autoMode` | 开 | 每个会话写自己的小状态文件，并读取所有会话的。关掉后既不写也不读 |
 | `heartbeatSeconds` | 60 | 会话多久刷新一次自己的状态文件，至少 15 |
 | `refreshSeconds` | 30 | Pane 多久重新读一次所有数据。范围 10–600，设置页会限制在这个范围内。它只管 Pane 自己，写 `helm.json` 的一方用它自己的间隔 |
@@ -155,7 +155,7 @@ Helm 只在你的电脑上运行，不联网。
 
 **会读：**
 - **自己的数据目录。**配了 `statusRoot` 时，还读其中的 `helm.json`、`current-master.json` 和 `questions/*.json`。
-- **桌面 app 的会话记录**，存在时才读。macOS 上在 `~/Library/Application Support/Claude/claude-code-sessions/…`。Helm 用它们拿会话标题、谁派生了谁、会话是否已归档。
+- **桌面 app 的会话记录**，存在时才读。macOS 上在 `~/Library/Application Support/Claude/claude-code-sessions/…`，Windows 上在 `%APPDATA%\Claude` 或 `%LOCALAPPDATA%\Claude-Data\<包名>` 下面。Helm 用它们拿会话标题、谁派生了谁、会话是否已归档。
   - 只保留这些字段：标题、工作目录、会话 id、归档标记、父会话、最后活动时间。其余字段解析后立即丢弃。
   - 账户和组织的目录名来自环境变量，只用来拼路径，不保存，也不显示。
   - 这是 app 的内部格式，格式变了或者读不到时，Helm 不用它也能照常运行。

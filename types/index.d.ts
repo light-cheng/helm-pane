@@ -175,6 +175,8 @@ export type AutoInfo = {
   unavailable?: string
   // the desktop records folder is there but a record would not read
   recordsError?: boolean
+  // live desktop sessions whose record was not found or read; `/helm projects` with debug on
+  recordsMissing?: number
   // merged sessions with a fresh beacon
   liveCount: number
   sessions: AutoSession[]

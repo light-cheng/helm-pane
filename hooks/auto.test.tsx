@@ -16,10 +16,10 @@ import {
   shortHash,
   toAutoSession,
 } from './auto'
-import { configDir, configureHint, homeDir, pluginId } from './home'
-import { pickRecord } from './send'
+import { baseName, configDir, configureHint, dirName, expandHome, homeDir, isUnder, normPath, pathKey, pluginId } from './home'
+import { isDesktopRecord, pickRecord, recordReader } from './send'
 import { HELM_BUILD } from './build'
-import { check, SCHEMA_FILE, SUPPORTED_MINOR, ValidationError } from './data'
+import { check, SCHEMA_FILE, statusRoot, SUPPORTED_MINOR, ValidationError } from './data'
 import { stuckContext } from './inbox'
 import { EXAMPLES, INVALID, SCHEMA_TEXT } from './schema-examples'
 import { firstError } from './validate'
@@ -662,7 +662,8 @@ test('pane: the cwd groups of archived, ended test sessions are gone; a live one
   await start($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const all = await texts(ui)
-  expect(all).toContain('● alpha  1 个会话在干活')
+  // that one session is idle: it waits, it does not work
+  expect(all).toContain('● alpha\n1 个在等')
   expect(all).not.toContain('helm-test')
   expect(all).not.toContain('beta')
   // the ended /tmp/alpha group is gone, and its name no longer makes the live one alpha（work）
@@ -698,7 +699,8 @@ test('pure auto: one block per project, only the title row and 谁在干活; the
     for (const empty of ['它要解决什么', '近期优化与修复', 'Bug 与分歧点', '等你处理']) expect(all).not.toContain(empty)
     expect(all).toContain('实时 · 3 个会话')
     expect(all).not.toContain('主控数据')
-    expect((await ui.find({ key: 'ask' }))?.props?.placeholder).toBe('未配置状态目录')
+    expect(await ui.find({ key: 'ask' })).toBe(undefined)
+    expect(all).toContain('未配置状态目录，暂时不能问主控。')
     expect(overflowRisks((await ui.drawn()) as Node)).toEqual([])
     await ui.unmount()
   }
@@ -1414,7 +1416,8 @@ test('language en: with no data folder, the corner note and the empty state are 
   const all = await texts(ui)
   expect(all).toContain('Auto mode unavailable: no data folder')
   expect(all).toContain('No sessions reporting yet. Sessions already open show up after /reload-plugins')
-  expect((await ui.find({ key: 'ask' }))?.props?.placeholder).toBe('No status folder set')
+  expect(await ui.find({ key: 'ask' })).toBe(undefined)
+  expect(all).toContain("No status folder set, so you can't ask the master yet.")
   await ui.unmount()
   setLang('zh')
 })
@@ -1428,3 +1431,215 @@ test('language en: the stuck line a verified project master gets is in English',
   await settle()
   setLang('zh')
 })
+
+// ── Windows: the packaged app's records, one spelling per path ─
+
+const LOCALAPPDATA = '\\Users\\wintest\\AppData\\Local'
+const PKG_ENV = { ...WIN_ENV, LOCALAPPDATA }
+const CLAUDE_DATA = '/Users/wintest/AppData/Local/Claude-Data'
+const PKG = 'Claude_0example0hash'
+const pkgRecords = (family = PKG) => `${CLAUDE_DATA}/${family}/claude-code-sessions/acct-0/org-0`
+// stuckSeed's two sessions, their records (if any) where `dir` says
+const winSeed = (dir?: string) => {
+  const seed: Record<string, unknown> = {}
+  put(seed, beacon({ sessionId: ENGINE, hostSessionId: MASTER_HOST, cwd: 'C:\\dev\\Example', turnStartedAt: iso(T0 - 32 * MIN), turnEndedAt: iso(T0 - 30 * MIN) }))
+  put(seed, beacon({ sessionId: OTHER, hostSessionId: WORKER_HOST, isChild: true, cwd: 'c:/dev/example/', turnStartedAt: iso(T0 - 25 * MIN), turnEndedAt: iso(T0 - 20 * MIN), lastTurnReason: 'answer' }))
+  if (dir) {
+    seed[`${dir}/${MASTER_HOST}.json`] = { cliSessionId: ENGINE, title: 'Example master' }
+    seed[`${dir}/${WORKER_HOST}.json`] = { cliSessionId: OTHER, title: 'Example child', spawnedFrom: { sessionId: MASTER_HOST }, lastTurnReport: SENTINEL }
+  }
+
+  return seed
+}
+const winEngine = (on: any, seed: Record<string, unknown>) =>
+  engine(on, seed, { env: { ...PKG_ENV, CLAUDE_CODE_HOST_SESSION_ID: MASTER_HOST }, cwd: () => 'C:\\dev\\Example' })
+
+test('Windows packaged app: titles and the parent come from %LOCALAPPDATA%\\Claude-Data, and the child reaches the stuck check', { options: { ...OPTS, debug: true } }, async ($, on) => {
+  const seed = winSeed(pkgRecords())
+  // another session's record in the same folder is never opened, nor a folder that is not Claude's listed
+  seed[`${pkgRecords()}/local_00000000-0000-4000-8000-00000000ffff.json`] = SENTINEL
+  seed[`${CLAUDE_DATA}/Other_0example0hash/claude-code-sessions/acct-0/org-0/${WORKER_HOST}.json`] = { cliSessionId: OTHER, title: 'WRONG' }
+  const d = winEngine(on, seed)
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const all = await texts(ui)
+  expect(all).toContain('● Example\n1 个在等')
+  expect(all).toContain('Example child 可能卡住')
+  expect(all).toContain(`https://helm.invalid/session/${MASTER_HOST}`)
+  expect(all).not.toContain('WRONG')
+  expect(all).not.toContain('Example master')
+  expect(d.touched.some(p => p.includes('ffff'))).toBe(false)
+  expect(d.touched.some(p => p.includes('/Other_'))).toBe(false)
+  expect(d.touched.some(p => p.includes('\\'))).toBe(false)
+  const { text } = (await $.command.run({ command: 'helm', args: 'projects' } as any)) as any
+  expect(text).not.toContain('桌面记录不可用')
+  await ui.unmount()
+})
+
+for (const isDebug of [true, false])
+  test(`Windows with no readable record: rows show the short folder name and the id; the missing parents show in /helm projects only with debug (${isDebug})`, { options: { ...OPTS, debug: isDebug } }, async ($, on) => {
+    winEngine(on, winSeed())
+    await start($)
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    const all = await texts(ui)
+    expect(all).toContain('● Example\n2 个在等')
+    expect(all).toContain('● Example · 00aa01')
+    expect(all).not.toMatch(/dev[\\/]/)
+    expect(all).not.toContain('可能卡住')
+    expect(all).not.toContain('桌面记录')
+    const { text } = (await $.command.run({ command: 'helm', args: 'projects' } as any)) as any
+    expect(text.includes('桌面记录不可用，父会话关系缺失：2 个会话')).toBe(isDebug)
+    await ui.unmount()
+  })
+
+// recordReader's whole world: an env, and a disk of files.
+const reader$ = (env: Record<string, string | undefined>, files: Record<string, unknown>) => {
+  const reads: string[] = []
+  const under = (p: string) => Object.keys(files).filter(k => k.startsWith(`${p}/`))
+  const $ = {
+    env: { get: async (n: string) => env[n] },
+    fs: {
+      exists: async (p: string) => p in files || under(p).length > 0,
+      read: async (p: string) => (reads.push(p), JSON.stringify(files[p])),
+      list: async (p: string) => [...new Set(under(p).map(k => k.slice(p.length + 1).split('/')[0]!))].map(name => ({ name, kind: 'dir' })),
+    },
+  } as any
+
+  return { $, reads }
+}
+
+test('records order: macOS, APPDATA, then the packaged folders; a record an earlier folder lacks is found in a later one', async () => {
+  const env = { HOME: 'C:\\Users\\wintest', APPDATA: 'c:\\Users\\wintest\\AppData\\Roaming\\', LOCALAPPDATA: 'C:\\Users\\wintest\\AppData\\Local' }
+  const mac = `C:/Users/wintest/Library/Application Support/Claude/claude-code-sessions/a/o/${WORKER_HOST}.json`
+  const roaming = `C:/Users/wintest/AppData/Roaming/Claude/claude-code-sessions/a/o`
+  const packaged = (f: string) => `C:/Users/wintest/AppData/Local/Claude-Data/${f}/claude-code-sessions/a/o/${WORKER_HOST}.json`
+  const files: Record<string, unknown> = {
+    [mac]: { title: 'mac' },
+    [`${roaming}/${WORKER_HOST}.json`]: { title: 'roaming' },
+    [`${roaming}/${MASTER_HOST}.json`]: { title: 'left over' },
+    [packaged('Claude.Beta')]: { title: 'odd name' },
+    [packaged('Claude_abcdefghijklm')]: { title: 'family' },
+    [packaged('Zed_abcdefghijklm')]: { title: 'not ours' },
+  }
+  for (const [want, path] of [
+    ['mac', mac],
+    ['roaming', `${roaming}/${WORKER_HOST}.json`],
+    ['family', packaged('Claude_abcdefghijklm')],
+    ['odd name', packaged('Claude.Beta')],
+  ] as const) {
+    const { $, reads } = reader$(env, files)
+    expect((await recordReader($).get(WORKER_HOST))?.title).toBe(want)
+    expect(reads).toEqual([path])
+    delete files[path]
+  }
+  const { $, reads } = reader$(env, files)
+  expect(await recordReader($).get(WORKER_HOST)).toBe(undefined)
+  expect(reads).toEqual([])
+})
+
+test('isDesktopRecord takes the packaged location and nothing looser', () => {
+  const base = 'C:\\Users\\wintest\\AppData\\Local\\Claude-Data\\Claude_0example0hash'
+  expect(isDesktopRecord(`${base}\\claude-code-sessions\\a\\o\\local_1.json`)).toBe(true)
+  expect(isAutoReadable(`${base}\\claude-code-sessions\\a\\o\\local_1.json`)).toBe(true)
+  expect(isDesktopRecord(`${CLAUDE_DATA}/AnthropicPBC.Claude_x/claude-code-sessions/a/o/local_1.json`)).toBe(true)
+  for (const bad of [
+    `${base}\\claude-code-sessions\\a\\local_1.json`,
+    `${base}\\claude-code-sessions\\a\\o\\x\\local_1.json`,
+    `${base}\\claude-code-sessions\\..\\o\\local_1.json`,
+    `${base}\\claude-code-sessions\\a\\o\\other_1.json`,
+    `${base}\\claude-code-sessions\\a\\o\\local_1.jsonl`,
+    `${base}\\config\\a\\o\\local_1.json`,
+    `${CLAUDE_DATA}/Other_x/claude-code-sessions/a/o/local_1.json`,
+    `${CLAUDE_DATA}/claude-code-sessions/a/o/local_1.json`,
+    `/x/Elsewhere/Claude_x/claude-code-sessions/a/o/local_1.json`,
+  ])
+    expect(isDesktopRecord(bad)).toBe(false)
+})
+
+test('paths: Windows spellings of one folder are one; macOS and Linux keep case and backslashes', () => {
+  for (const p of ['C:\\dev\\App', 'c:/dev/App/', 'C:\\dev/App\\\\']) expect(normPath(p)).toBe('C:/dev/App')
+  for (const p of ['C:', 'c:\\', 'C:/']) expect(normPath(p)).toBe('C:/')
+  expect(normPath('\\\\srv\\share\\x\\')).toBe('//srv/share/x')
+  expect(normPath('/work/App/')).toBe('/work/App')
+  expect(normPath('/')).toBe('/')
+  expect(normPath('/work/a\\b')).toBe('/work/a\\b')
+  expect(pathKey('C:\\Dev\\App')).toBe(pathKey('c:/dev/app/'))
+  expect(pathKey('/Work')).not.toBe(pathKey('/work'))
+
+  for (const p of ['C:/dev/Example/child', 'C:\\dev\\Example\\child', 'c:\\DEV\\example\\child\\', 'c:/dev/Example'])
+    for (const dir of ['C:/dev/Example', 'c:\\dev\\example\\', 'C:\\']) expect(isUnder(p, dir)).toBe(true)
+  expect(isUnder('C:\\dev\\Example2', 'C:/dev/Example')).toBe(false)
+  expect(isUnder('D:\\dev\\Example', 'C:\\')).toBe(false)
+  expect(isUnder('/work/alpha/x', '/work/alpha/')).toBe(true)
+  expect(isUnder('/work/Alpha/x', '/work/alpha')).toBe(false)
+
+  for (const p of ['C:\\dev\\Example\\child', 'c:/dev/Example/child/']) {
+    expect(baseName(p)).toBe('child')
+    expect(dirName(p)).toBe('C:/dev/Example')
+  }
+  expect(dirName('C:\\dev')).toBe('C:/')
+  expect(dirName('C:\\')).toBe('C:/')
+  expect(dirName('/work')).toBe('/')
+  expect(baseName('/work/alpha/')).toBe('alpha')
+  for (const p of ['~/dev', '~\\dev', '~\\dev\\']) expect(expandHome(p, 'C:/Users/me')).toBe('C:/Users/me/dev')
+  expect(expandHome('~', '/home/me')).toBe('/home/me')
+})
+
+test('home and the status folder on Windows: Git Bash\'s HOME, `~\\`, a trailing backslash', async () => {
+  const $ = fake$({ HOME: '/c/Users/me', USERPROFILE: 'c:\\Users\\me' })
+  expect(await homeDir($)).toBe('C:/Users/me')
+  expect(await statusRoot($, '~\\helm\\')).toBe('C:/Users/me/helm')
+  expect(await statusRoot($, '~/helm')).toBe('C:/Users/me/helm')
+  expect(await statusRoot($, 'd:\\helm\\')).toBe('D:/helm')
+  expect(await homeDir(fake$({ HOME: '/home/me', USERPROFILE: 'C:\\Users\\me' }))).toBe('/home/me')
+})
+
+test('grouping on Windows: one folder spelt three ways is one project, matched by one rule; on macOS case still parts two', () => {
+  const at = (cwd: string, i: number) => sess({ sessionId: `s${i}-abcdef`, cwd })
+  const win = ['C:\\dev\\Example', 'c:/dev/example', 'C:/dev/Example/'].map(at)
+  const out = buildShown({ sessions: win, rules: [], home: 'C:/Users/me', now: T0 }).status.projects
+  expect(out.map(p => p.name)).toEqual(['Example'])
+  expect(out[0]!.sessions).toHaveLength(3)
+  const named = buildShown({ sessions: win, rules: [{ match: [{ cwd: 'c:\\DEV' }], name: 'Dev' }], home: 'C:/Users/me', now: T0 }).status.projects
+  expect(named.map(p => p.name)).toEqual(['Dev'])
+  const gits = [{ commonDir: 'C:/dev/Example/.git', topLevel: 'C:/dev/Example' }, { commonDir: 'c:\\dev\\example\\.git', topLevel: 'c:\\dev\\example' }]
+  const repos = buildShown({ sessions: gits.map((git, i) => sess({ sessionId: `g${i}-abcdef`, cwd: git.topLevel, git })), rules: [], home: '', now: T0 }).status.projects
+  expect(repos.map(p => p.name)).toEqual(['Example'])
+  // a home or drive root never holds others, however it is spelt
+  expect(isInProject(at('C:\\Users\\me\\x', 0), at('c:/users/ME', 1), 'C:/Users/me')).toBe(false)
+  expect(isInProject(at('C:\\x', 0), at('c:\\', 1), 'C:/Users/me')).toBe(false)
+  expect(isInProject(at('C:\\dev\\app\\x', 0), at('c:/dev/app', 1), 'C:/Users/me')).toBe(true)
+  const mac = ['/work/Alpha', '/work/alpha'].map(at)
+  expect(buildShown({ sessions: mac, rules: [], home: HOME, now: T0 }).status.projects.map(p => p.name).sort()).toEqual(['Alpha', 'alpha'])
+})
+
+// ── the title row: running apart from waiting ─────────────────
+
+const TITLE_ROWS = [
+  { name: 'all running', states: ['running', 'running'], zh: '2 个会话在干活', en: '2 sessions working' },
+  { name: 'running and waiting', states: ['running', 'waiting'], zh: '1 个在跑 · 1 个在等', en: '1 running · 1 waiting' },
+  { name: 'all waiting', states: ['waiting', 'waiting'], zh: '2 个在等', en: '2 waiting' },
+] as const
+for (const language of ['zh', 'en'] as const)
+  for (const c of TITLE_ROWS) {
+    test(`title row from the beacons, ${c.name}, ${language}`, { options: { ...OPTS, language } }, async ($, on) => {
+      const seed: Record<string, unknown> = {}
+      // the session drawing the pane is one of the two
+      c.states.forEach((s, i) => put(seed, beacon({ sessionId: i ? OTHER : ENGINE, turnEndedAt: iso(T0 - 2 * MIN), ...(s === 'running' ? { state: 'running', turnStartedAt: iso(T0 - MIN) } : {}) })))
+      engine(on, seed)
+      await start($)
+      const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+      expect(await texts(ui)).toContain(`● alpha\n${c[language]}\n`)
+      await ui.unmount()
+      setLang('zh')
+    })
+    test(`title row from helm.json, ${c.name}, ${language}`, { options: { ...OPTS, language, autoMode: false, statusRoot: ROOT } }, async ($, on) => {
+      const sessions = c.states.map((status, i) => ({ sessionId: `local_t${i}`, title: `T${i}`, role: 'worker', masterSessionId: 'local_m', status }))
+      engine(on, { [`${ROOT}/helm.json`]: { ...STATUS, attention: [], projects: [{ id: 'alpha', name: 'Alpha', version: 'v1', collapsedByDefault: false, features: [], sessions, recentChanges: [], issues: [] }] } })
+      await start($)
+      const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+      expect(await texts(ui)).toContain(`● Alpha\nv1 · ${c[language]}\n`)
+      await ui.unmount()
+      setLang('zh')
+    })
+  }

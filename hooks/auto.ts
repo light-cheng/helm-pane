@@ -26,7 +26,7 @@ import type {
 } from '../types'
 import { HELM_BUILD } from './build'
 import { check, loadSchema, writeAtomic } from './data'
-import { configDir as engineConfigDir } from './home'
+import { baseName, configDir as engineConfigDir, dirName, expandHome, isUnder, normPath, pathKey } from './home'
 import { t } from './i18n'
 import { isDesktopRecord, recordReader, type DesktopRecord } from './send'
 
@@ -60,7 +60,6 @@ const ms = (v: string | undefined): number | undefined => {
   return Number.isNaN(at) ? undefined : at
 }
 export const safeId = (id: string) => id.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 200) || 'unknown'
-const trimSlash = (p: string) => (p.length > 1 ? p.replace(/\/+$/, '') : p)
 
 // ---- the read whitelist (§6.1) ----
 // Helm's own beacons and projects.json, one desktop record by name, one pid
@@ -86,7 +85,7 @@ export async function dataDir($: EngineInterface): Promise<string | undefined> {
   try {
     const dir = (await $.process.hookEnv()).CLAUDE_PLUGIN_DATA
 
-    return dir ? trimSlash(dir) : undefined
+    return dir ? normPath(dir) : undefined
   } catch {
     return undefined
   }
@@ -135,7 +134,7 @@ async function gitOf($: EngineInterface, cwd: string): Promise<Beacon['git']> {
     const [commonDir, topLevel] = ran.stdout.split(/\r?\n/).map(l => l.trim())
     if (!commonDir || !topLevel || !isAbsolute(commonDir) || !isAbsolute(topLevel)) return undefined
 
-    return { commonDir: trimSlash(commonDir), topLevel: trimSlash(topLevel) }
+    return { commonDir: normPath(commonDir), topLevel: normPath(topLevel) }
   } catch {
     return undefined
   }
@@ -244,10 +243,10 @@ export const isSpareDir = (p: string) => /\/claude-code-spare(\/|$)/.test(p.repl
 
 async function cwdNow($: EngineInterface, w: BeaconWriter): Promise<string> {
   const live = await $.session.cwd().catch(() => '')
-  let cwd = live && isAbsolute(live) ? live : w.cwd
+  let cwd = normPath(live && isAbsolute(live) ? live : w.cwd)
   if (cwd && !isSpareDir(cwd)) return cwd
   const rec = await ownRecord($).catch(() => undefined)
-  if (rec?.cwd && isAbsolute(rec.cwd) && !isSpareDir(rec.cwd)) cwd = rec.cwd
+  if (rec?.cwd && isAbsolute(rec.cwd) && !isSpareDir(rec.cwd)) cwd = normPath(rec.cwd)
 
   return cwd
 }
@@ -400,7 +399,7 @@ export function parseBeacon(raw: unknown): Beacon | undefined {
   const startedAt = str(raw.startedAt)
   const heartbeatAt = str(raw.heartbeatAt)
   if (!sessionId || !cwd || !state || !startedAt || !heartbeatAt) return undefined
-  const git = isObj(raw.git) && str(raw.git.commonDir) && str(raw.git.topLevel) ? { commonDir: trimSlash(String(raw.git.commonDir)), topLevel: trimSlash(String(raw.git.topLevel)) } : undefined
+  const git = isObj(raw.git) && str(raw.git.commonDir) && str(raw.git.topLevel) ? { commonDir: normPath(String(raw.git.commonDir)), topLevel: normPath(String(raw.git.topLevel)) } : undefined
   const hb = typeof raw.heartbeatSeconds === 'number' && raw.heartbeatSeconds >= 15 ? Math.floor(raw.heartbeatSeconds) : 60
 
   return {
@@ -410,7 +409,7 @@ export function parseBeacon(raw: unknown): Beacon | undefined {
     ...(str(raw.hostSessionId) ? { hostSessionId: String(raw.hostSessionId) } : {}),
     ...(raw.isChild === true ? { isChild: true } : {}),
     ...(typeof raw.pid === 'number' && Number.isInteger(raw.pid) && raw.pid >= 1 ? { pid: raw.pid } : {}),
-    cwd: trimSlash(cwd),
+    cwd: normPath(cwd),
     ...(git ? { git } : {}),
     state,
     startedAt,
@@ -518,7 +517,7 @@ export function toAutoSession(m: MergedBeacons, pid: PidFacts, now: number): Aut
 }
 
 // What one read of the beacons found.
-export type AutoRead = { sessions: AutoSession[]; unavailable?: string; recordsError?: boolean; removed: string[] }
+export type AutoRead = { sessions: AutoSession[]; unavailable?: string; recordsError?: boolean; recordsMissing?: number; removed: string[] }
 
 // Reads every beacon, the records that verify them and the pid files that
 // tell their process, then (with `isClean`) removes what §2.3 lets go.
@@ -601,7 +600,11 @@ export async function loadAuto($: EngineInterface, args: { now: number; isClean:
     await removeFiles($, removed)
   }
 
-  return { sessions, ...(reader.hasError ? { recordsError: true } : {}), removed }
+  // the live sessions that name a desktop record Helm could not get
+  const liveIds = new Set(sessions.filter(isLive).map(s => s.sessionId))
+  const missing = new Set(beacons.flatMap(({ b }) => (b.hostSessionId && liveIds.has(b.sessionId) && records.has(b.hostSessionId) && !records.get(b.hostSessionId) ? [b.hostSessionId] : [])))
+
+  return { sessions, ...(missing.size > 0 ? { recordsMissing: missing.size } : {}), ...(reader.hasError ? { recordsError: true } : {}), removed }
 }
 
 // `rm -f` (or `del /q`) on files of auto/beacons alone, by Helm's own names.
@@ -629,14 +632,8 @@ export const isLive = (s: AutoSession) =>
   (s.liveness === 'fresh' || s.liveness === 'stale' || s.liveness === 'dormant') && s.isArchived !== true && (s.state !== 'ended' || s.liveness === 'dormant')
 
 const idsOf = (s: AutoSession) => [s.hostSessionId, s.sessionId].filter((x): x is string => x !== undefined)
-const under = (path: string, dir: string) => path === dir || path.startsWith(`${dir}/`)
-const basename = (p: string) => trimSlash(p).split('/').pop() || p
-const dirname = (p: string) => {
-  const t = trimSlash(p)
-  const cut = t.lastIndexOf('/')
-
-  return cut <= 0 ? '/' : t.slice(0, cut)
-}
+// The key a session's own folder groups it by.
+const ownKey = (s: AutoSession) => (s.git ? `git:${pathKey(s.git.commonDir)}` : `cwd:${pathKey(s.cwd)}`)
 
 export type GroupInput = {
   sessions: readonly AutoSession[]
@@ -654,15 +651,13 @@ function helmRow(status: HelmStatus | undefined, s: AutoSession): WorkSession | 
   return undefined
 }
 
-const expand = (p: string, home: string) => trimSlash(p === '~' ? home : p.startsWith('~/') ? `${home}${p.slice(1)}` : p)
-
 // The first rule whose match takes the session (§3.4).
 export function ruleOf(rules: readonly ProjectRule[], s: AutoSession, home: string): number | undefined {
   for (const [i, r] of rules.entries())
     for (const m of r.match) {
       if ('session' in m && idsOf(s).includes(m.session)) return i
-      if ('git' in m && s.git && trimSlash(s.git.commonDir) === expand(m.git, home)) return i
-      if ('cwd' in m && under(s.cwd, expand(m.cwd, home))) return i
+      if ('git' in m && s.git && pathKey(s.git.commonDir) === pathKey(expandHome(m.git, home))) return i
+      if ('cwd' in m && isUnder(s.cwd, expandHome(m.cwd, home))) return i
     }
 
   return undefined
@@ -670,11 +665,11 @@ export function ruleOf(rules: readonly ProjectRule[], s: AutoSession, home: stri
 
 // "S is in P's project" (§3.2). A home or root folder never holds others.
 export function isInProject(s: AutoSession, p: AutoSession, home: string): boolean {
-  const isWide = (dir: string) => dir === '/' || dir === trimSlash(home) || /^[A-Za-z]:\/?$/.test(dir)
-  if (s.git) return p.git !== undefined && p.git.commonDir === s.git.commonDir
-  if (p.git && !isWide(p.git.topLevel) && under(s.cwd, p.git.topLevel)) return true
+  const isWide = (dir: string) => normPath(dir) === '/' || pathKey(dir) === pathKey(home) || /^[A-Z]:\/$/.test(normPath(dir))
+  if (s.git) return p.git !== undefined && pathKey(p.git.commonDir) === pathKey(s.git.commonDir)
+  if (p.git && !isWide(p.git.topLevel) && isUnder(s.cwd, p.git.topLevel)) return true
 
-  return s.cwd === p.cwd || (!isWide(p.cwd) && under(s.cwd, p.cwd))
+  return pathKey(s.cwd) === pathKey(p.cwd) || (!isWide(p.cwd) && isUnder(s.cwd, p.cwd))
 }
 
 export type Grouping = {
@@ -704,7 +699,7 @@ export function groupSessions(input: GroupInput): Grouping {
     const p = parentOf.get(s)
     if (rule !== undefined) key = `rule:${rule}`
     else if (p && !seen.has(p) && isInProject(s, p, home)) key = keyFor(p, new Set([...seen, s]))
-    else key = s.git ? `git:${s.git.commonDir}` : `cwd:${s.cwd}`
+    else key = ownKey(s)
     if (rule !== undefined) ruleIndex.set(key, rule)
     keyOf.set(s, key)
 
@@ -728,15 +723,16 @@ export const shortHash = (text: string) => {
 
 // The folder a project is named after: git's main repository, else the cwd.
 function nameDir(key: string, members: readonly AutoSession[]): string {
-  const s = members.find(m => m.git) ?? members[0]
+  // the key may have lost the folder's case (Windows): name it from a member
+  const s = members.find(m => ownKey(m) === key) ?? members.find(m => m.git) ?? members[0]
   if (key.startsWith('git:')) {
-    const common = key.slice(4)
-    if (common.endsWith('/.git')) return dirname(common)
+    const common = normPath(s?.git?.commonDir ?? key.slice(4))
+    if (common.endsWith('/.git')) return dirName(common)
 
     return s?.git?.topLevel ?? common
   }
-  if (key.startsWith('cwd:')) return key.slice(4)
-  if (s?.git) return s.git.commonDir.endsWith('/.git') ? dirname(s.git.commonDir) : s.git.topLevel
+  if (key.startsWith('cwd:')) return s?.cwd ?? key.slice(4)
+  if (s?.git) return normPath(s.git.commonDir).endsWith('/.git') ? dirName(s.git.commonDir) : s.git.topLevel
 
   return s?.cwd ?? '/'
 }
@@ -802,7 +798,7 @@ export function findStuck(input: StuckInput): AutoStuck[] {
       workerId: w.hostSessionId ?? w.sessionId,
       workerTitle: input.titleOf?.(w) ?? w.title ?? t().sessionTitle(t().sessionWord, tail(w)),
       masterId: m.hostSessionId ?? m.sessionId,
-      projectKey: input.keyOf?.get(w) ?? (w.git ? `git:${w.git.commonDir}` : `cwd:${w.cwd}`),
+      projectKey: input.keyOf?.get(w) ?? ownKey(w),
       workerStoppedAt: w.turnEndedAt,
       masterLastActivityAt: last,
       masterBeacon,
@@ -866,12 +862,12 @@ export function buildShown(input: ShownInput): Shown {
     const helm = helmMatch(key, members)
     const dir = nameDir(key, members)
 
-    return { key, members, rule, helm, name: rule?.name ?? helm?.name ?? basename(dir), dir, activity: Math.max(...members.map(m => m.lastActivityAt)) }
+    return { key, members, rule, helm, name: rule?.name ?? helm?.name ?? baseName(dir), dir, activity: Math.max(...members.map(m => m.lastActivityAt)) }
   })
   const count = new Map<string, number>()
   // a group no live session holds up is not shown, so its name clashes with none
   for (const x of all) if (!x.rule?.name && !x.helm && x.members.some(isLive)) count.set(x.name, (count.get(x.name) ?? 0) + 1)
-  for (const x of all) if (!x.rule?.name && !x.helm && (count.get(x.name) ?? 0) > 1) x.name = t().nameWithParent(x.name, basename(dirname(x.dir)))
+  for (const x of all) if (!x.rule?.name && !x.helm && (count.get(x.name) ?? 0) > 1) x.name = t().nameWithParent(x.name, baseName(dirName(x.dir)))
   const groupOf = new Map<AutoSession, Group>()
   for (const x of all) for (const m of x.members) groupOf.set(m, x)
 

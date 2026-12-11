@@ -2,6 +2,23 @@
 
 All notable changes to Helm Pane are listed here. Versions follow [Semantic Versioning](https://semver.org/). English first; [中文](#中文) follows.
 
+## 0.1.7
+
+Fixes for a group of problems reported on Windows (issue #1), plus a few pane and language fixes.
+
+- Session titles and parent links on Windows: Helm Pane now also looks for the desktop app's session records where the packaged Windows app keeps them (`%LOCALAPPDATA%\Claude-Data\…\claude-code-sessions`). Where they can be read, titles, parent sessions and the stuck check work again; where they cannot, a session shows as a short project name plus the last six characters of its id instead of a long path. With Diagnostics on, `/helm projects` says when the records are unavailable.
+- Windows paths are compared with backslashes, drive-letter case and trailing separators ignored, so sessions on `C:\dev\app` and `c:/dev/app` land in the same project. The automatic project of such sessions gets a new id once, so a folded project may open again once.
+- Narrow pane: a long project name is cut off with an ellipsis on one line instead of running out of the card, the version and counts wrap onto the next line, and a long path in a session title breaks at its separators.
+- Fold a project or section by clicking its whole title line (arrow, dot, name, version or counts), not only the small arrow. Screen readers now hear "Expand <project>" / "Collapse <project>" instead of just ▾ or ▸; the second button on the row now reads only the version and counts, not the project name again.
+- The project summary tells running from waiting: "1 running · 1 external · 1 waiting" (a kind with none is left out) instead of calling every live session "working".
+- Without a status folder (`statusRoot`), the pane no longer shows a question box that cannot send; it says that no status folder is set and how to set one. `/helm demo` keeps the box.
+- The "Open" links are no longer dimmed, so they are readable on the light theme.
+- Settings: the `language` description now says what `en`, `zh` and `auto` do, and that `auto` does not follow the desktop app's display language. The README explains the same.
+- Chinese pane: the description of the `/helm` command was in English; it is Chinese now. Tests now check that an English pane has no Chinese and a Chinese pane has no untranslated Helm text.
+- The sample data has a long project name and a Windows-style session path, to try the narrow pane with.
+
+Not yet checked on a real Windows machine: the Windows record location, drive-letter paths and the narrow pane there.
+
 ## 0.1.6
 
 First public release.
@@ -45,6 +62,23 @@ First public release.
 ## 中文
 
 Helm Pane 的重要改动都记在这里，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
+
+### 0.1.7
+
+修复在 Windows 上报告的一组问题（issue #1），并补了几处 Pane 和语言上的问题。
+
+- Windows 上的会话标题和父会话：Helm Pane 现在也会去 Windows 打包版桌面 app 存放会话记录的位置找（`%LOCALAPPDATA%\Claude-Data\…\claude-code-sessions`）。读得到的话，标题、父会话关系和卡住检查都恢复正常；读不到时，会话显示为「短项目名 + 会话 id 后 6 位」，不再显示一长串路径。打开 Diagnostics 后，`/helm projects` 会提示记录不可用。
+- Windows 路径比较时不再区分反斜杠和斜杠、盘符大小写和末尾分隔符，`C:\dev\app` 和 `c:/dev/app` 下的会话归到同一个项目。这类会话自动生成的项目 id 会变一次，已折叠的项目可能重新展开一次。
+- 窄栏：过长的项目名在一行内用省略号截断，不再穿出卡片；版本和计数放不下就换到下一行；会话标题里的长路径在分隔符处断开。
+- 折叠项目或小节：点整行标题（箭头、圆点、名称、版本或计数）都行，不用只点小箭头。读屏现在读到的是「展开 <项目>」「折叠 <项目>」，不再只是 ▾、▸；行里的第二个按钮现在只读版本号和计数，不再重复项目名。
+- 项目汇总把「在跑」和「在等」分开：「1 个在跑 · 1 个等外部 · 1 个在等」（数量为 0 的不显示），不再把所有活着的会话都说成「在干活」。
+- 没配状态目录（`statusRoot`）时，Pane 不再显示一个提交不了的提问框，而是说明没设状态目录以及怎么设。`/helm demo` 里提问框照旧。
+- 「打开」链接不再变淡，浅色主题下更清楚。
+- 设置：`language` 的说明写清了 `en`、`zh`、`auto` 各自的含义，以及 `auto` 不看桌面 app 的显示语言；README 也有同样的说明。
+- 中文界面：`/helm` 命令的说明原来是英文，现在是中文。新增测试保证英文界面里没有中文、中文界面里 Helm 自己的文字没有漏译。
+- 示例数据里加了一个长项目名和一条 Windows 风格的会话路径，方便试窄栏。
+
+尚未在真正的 Windows 机器上验证：Windows 的记录位置、带盘符的路径，以及窄栏在那里的效果。
 
 ### 0.1.6
 

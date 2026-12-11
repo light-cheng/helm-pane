@@ -9,49 +9,69 @@
 // Also holds the desktop-record reader the identity check uses.
 import type { EngineInterface } from 'claude-code'
 
-import { homeDir } from './home'
+import { homeDir, normPath } from './home'
 import { t } from './i18n'
 
 export type SendWay = 'engine-id' | 'local-string'
 export type SendTry = { way: SendWay; isAccepted: boolean; reason?: string }
 const LOCAL_ID = /^local_[A-Za-z0-9_-]{1,200}$/
 const RECORDS = 'Claude/claude-code-sessions'
+// The packaged Windows app: %LOCALAPPDATA%\Claude-Data\<package family>\claude-code-sessions.
+const PACKAGED = 'Claude-Data'
+const FAMILY = /^(Claude|Anthropic)[A-Za-z0-9._-]*$/
+// a whole family name ends in `_` and its publisher's 13-character hash
+const isFullFamily = (name: string) => /_[a-z0-9]{13}$/i.test(name)
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
 // The only desktop files this module opens: one session's record, by name.
 export function isDesktopRecord(path: string): boolean {
-  return /\/Claude\/claude-code-sessions\/[^/]+\/[^/]+\/local_[A-Za-z0-9_-]+\.json$/.test(path.replaceAll('\\', '/'))
+  const p = path.replaceAll('\\', '/')
+  if (p.split('/').some(part => part === '.' || part === '..')) return false
+
+  return /\/(Claude|Claude-Data\/(Claude|Anthropic)[A-Za-z0-9._-]*)\/claude-code-sessions\/[^/]+\/[^/]+\/local_[A-Za-z0-9_-]+\.json$/.test(p)
 }
 
-// The desktop app's records folder, macOS first, then Windows; none on Linux.
-async function recordsRoot($: EngineInterface): Promise<string | undefined> {
+// Every records folder there is, in the order they are tried: macOS, Windows,
+// then the packaged Windows app's. None on Linux. A package family is only
+// known by looking, so Claude-Data's own folder names are listed, no deeper.
+async function recordsRoots($: EngineInterface): Promise<string[]> {
   const home = await homeDir($)
-  const appData = await $.env.get('APPDATA')
-  const candidates = [home && `${home}/Library/Application Support/${RECORDS}`, appData && `${appData.replaceAll('\\', '/')}/${RECORDS}`]
-  for (const dir of candidates) if (dir && (await $.fs.exists(dir).catch(() => false))) return dir
+  const appData = await $.env.get('APPDATA').catch(() => undefined)
+  const local = await $.env.get('LOCALAPPDATA').catch(() => undefined)
+  const candidates = [home && `${home}/Library/Application Support/${RECORDS}`, appData && `${normPath(appData)}/${RECORDS}`]
+  if (local) {
+    const packaged = `${normPath(local)}/${PACKAGED}`
+    const listed = (await $.fs.list(packaged).catch(() => [])) as { name: string; kind: string }[]
+    const families = listed.filter(e => e.kind === 'dir' && FAMILY.test(e.name)).map(e => e.name)
+    families.sort((a, b) => Number(isFullFamily(b)) - Number(isFullFamily(a)) || (a < b ? -1 : 1))
+    for (const f of families) candidates.push(`${packaged}/${f}/claude-code-sessions`)
+  }
+  const found: string[] = []
+  for (const dir of candidates) if (dir && (await $.fs.exists(dir).catch(() => false))) found.push(dir)
 
-  return undefined
+  return found
 }
 
 // The record of one session, found by name: straight through the account and
-// organization the engine names, else one folder level at a time (folders only).
+// organization the engine names, else one folder level at a time (folders
+// only), one records folder after another.
 async function findRecord($: EngineInterface, localId: string): Promise<string | undefined> {
-  const root = await recordsRoot($)
-  if (!root) return undefined
   const name = `${localId}.json`
   const account = await $.env.get('CLAUDE_CODE_ACCOUNT_UUID')
   const org = await $.env.get('CLAUDE_CODE_ORGANIZATION_UUID')
-  if (account && org) {
-    const direct = `${root}/${account}/${org}/${name}`
-    if (await $.fs.exists(direct).catch(() => false)) return direct
-  }
   const dirs = async (path: string) => ((await $.fs.list(path).catch(() => [])) as { name: string; kind: string }[]).filter(e => e.kind === 'dir')
-  for (const a of await dirs(root))
-    for (const b of await dirs(`${root}/${a.name}`)) {
-      const path = `${root}/${a.name}/${b.name}/${name}`
-      if (await $.fs.exists(path).catch(() => false)) return path
+  for (const root of await recordsRoots($)) {
+    if (account && org) {
+      const direct = `${root}/${account}/${org}/${name}`
+      if (await $.fs.exists(direct).catch(() => false)) return direct
     }
+    for (const a of await dirs(root))
+      for (const b of await dirs(`${root}/${a.name}`)) {
+        const path = `${root}/${a.name}/${b.name}/${name}`
+        if (await $.fs.exists(path).catch(() => false)) return path
+      }
+  }
 
   return undefined
 }
@@ -143,7 +163,7 @@ export function pickRecord(raw: unknown): DesktopRecord | undefined {
   return out
 }
 
-// One reader per refresh: finds the records folder and its account folders
+// One reader per refresh: finds the records folders and their account folders
 // once, then each record by its name. `hasRoot` is false where there is no
 // desktop app (silent); `hasError` is set when the folder is there but a
 // record found by name would not read or parse (the pane's amber note).
@@ -152,13 +172,11 @@ export function recordReader($: EngineInterface) {
   let hasRoot = false
   let hasError = false
   const findDirs = async (): Promise<string[]> => {
-    const root = await recordsRoot($)
-    if (!root) return []
-    hasRoot = true
+    const roots = await recordsRoots($)
+    hasRoot = roots.length > 0
     const found: string[] = []
     const account = await $.env.get('CLAUDE_CODE_ACCOUNT_UUID')
     const org = await $.env.get('CLAUDE_CODE_ORGANIZATION_UUID')
-    if (account && org && (await $.fs.exists(`${root}/${account}/${org}`).catch(() => false))) found.push(`${root}/${account}/${org}`)
     const sub = async (path: string) => {
       try {
         return ((await $.fs.list(path)) as { name: string; kind: string }[]).filter(e => e.kind === 'dir')
@@ -168,11 +186,14 @@ export function recordReader($: EngineInterface) {
         return []
       }
     }
-    for (const a of await sub(root))
-      for (const b of await sub(`${root}/${a.name}`)) {
-        const dir = `${root}/${a.name}/${b.name}`
-        if (!found.includes(dir)) found.push(dir)
-      }
+    for (const root of roots) {
+      if (account && org && (await $.fs.exists(`${root}/${account}/${org}`).catch(() => false))) found.push(`${root}/${account}/${org}`)
+      for (const a of await sub(root))
+        for (const b of await sub(`${root}/${a.name}`)) {
+          const dir = `${root}/${a.name}/${b.name}`
+          if (!found.includes(dir)) found.push(dir)
+        }
+    }
 
     return found
   }

@@ -3,7 +3,7 @@
 import type { ElementTable, RenderChildren } from 'claude-code'
 
 import type { Attention, Feature, Issue, Project, Snapshot, Target, WorkSession } from '../types'
-import { busyCount, shownSessions, staleMinutes } from './data'
+import { busyCount, shownSessions, staleMinutes, workCounts } from './data'
 import { t } from './i18n'
 
 export type Actions = {
@@ -97,6 +97,14 @@ const INVALID_KEY = '!invalid'
 const PROJECTS_INVALID_KEY = '!projects-invalid'
 const QUESTIONS_SHOWN = 2
 
+// A path in a session's words may wrap, best after a separator: a zero-width
+// space after each \ or /, and hyphens that do not break. Only words that read
+// as a path: a drive, ~ or root in front, or two separators inside. For the
+// drawing alone; the data keeps its own spelling.
+const PATH_WORD = /^(?:[A-Za-z]:[\\/]|~[\\/]|[\\/]+[^\s\\/]|[^\s\\/]+[\\/][^\s\\/]+[\\/])/
+export const breakPaths = (text: string) =>
+  text.replace(/\S+/g, word => (PATH_WORD.test(word) ? word.replace(/-/g, '\u2011').replace(/[\\/]+(?=[^\\/])/g, sep => `${sep}\u200b`) : word))
+
 // Markdown text of ours around a link: every markdown character escaped.
 const md = (text: string) => text.replace(/([\\`*_{}\[\]()#+\-.!|>~<])/g, '\\$1')
 
@@ -162,16 +170,16 @@ export function liveNote(s: WorkSession, now = Date.now()): string | undefined {
 }
 
 export function drawPane(ui: ElementTable, v: ViewInput) {
-  const { Box, Text, Input, Markdown, Link } = ui
+  const { Box, Text, Input, Markdown, Link, Button } = ui
   const Svg = 'Svg' in ui ? (ui as ElementTable<'desktop'>).Svg : undefined
   const { snapshot, actions } = v
   const w = t()
 
-  // Layout rule: no row ever holds long text
-  // beside something else. Marks are inline runs of one Text, and a
-  // link goes on the line under the text, so nothing relies on a row shrinking.
-  const line = (key: string, text: string, href: string, onPress: () => void, isDim = false) => (
-    <Markdown key={key} text={text.replace('$LINK', href)} dimColor={isDim} pressableLinks={[href]} onLinkPress={() => onPress()} />
+  // Layout rule: no row that cannot wrap holds long text beside something
+  // else. Marks are inline runs of one Text, and a link goes under the text or
+  // wraps there, so nothing relies on a row shrinking.
+  const line = (key: string, text: string, href: string, onPress: () => void) => (
+    <Markdown key={key} text={text.replace('$LINK', href)} pressableLinks={[href]} onLinkPress={() => onPress()} />
   )
   const link = (key: string, label: string, href: string, onPress: () => void) => line(key, `[${md(label)}]($LINK)`, href, onPress)
   const item = (...lines: RenderChildren[]) => <Box flexDirection="column">{lines}</Box>
@@ -208,9 +216,15 @@ export function drawPane(ui: ElementTable, v: ViewInput) {
       {text}
     </Text>
   )
-  // An auxiliary line that ends in a link: `before  [label](href)`, one Markdown.
-  const auxLink = (key: string, before: string | undefined, label: string, href: string, onPress: () => void) =>
-    aux(line(key, `${before ? `${md(before)}  ` : ''}[${label}]($LINK)`, href, onPress, true))
+  // An auxiliary line that ends in a link: the words dim, the link in the app's
+  // own link color (a dim Markdown fades its links too: 60% on light). A link
+  // that does not fit beside the words wraps under them.
+  const auxLink = (key: string, before: string | undefined, label: string, href: string, onPress: () => void) => (
+    <Box flexDirection="row" flexWrap="wrap" paddingLeft="lg" columnGap="sm">
+      {before && <Text dimColor>{breakPaths(before)}</Text>}
+      {line(key, `[${label}]($LINK)`, href, onPress)}
+    </Box>
+  )
   const sessionLink = (key: string, sessionId: string, before: string | undefined, label: string) =>
     auxLink(key, before, label, hrefOf('session', sessionId), () => actions.go({ type: 'session', sessionId }))
 
@@ -245,15 +259,35 @@ export function drawPane(ui: ElementTable, v: ViewInput) {
     return own === undefined ? isOpenByDefault : !own
   }
   const toggleHref = (key: string) => hrefOf('toggle', ...key.split('/'))
-  // A fold's handle is the arrow alone; the words beside it are plain text.
-  // The row wraps rather than shrinks: a label too wide for the rest of the
-  // line moves under the arrow whole.
-  const foldRow = (key: string, isOpen: boolean, label: RenderChildren) => (
-    <Box key={`row-${key}`} flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="xs">
-      {line(`toggle-${key}`, `[${isOpen ? '▾' : '▸'}]($LINK)`, toggleHref(key), () => actions.toggle(key, isOpen))}
-      {label}
-    </Box>
-  )
+  // A fold's handle is its whole row: a plain Button, named by what a press
+  // does and to what, since a Button has no expanded state to set. It holds
+  // Text only: a Box inside one is refused by engines before 2.1.337, and the
+  // whole pane with it. The app keeps a Button to one line, cut with an
+  // ellipsis at the pane's edge. `meta` is a second one that does the same: it
+  // sits beside the first, or wraps under it whole where there is no room. The
+  // first already says "collapse/expand <name>", so the second is named by its
+  // meta alone (version and counts), not heard a second time; a meta of only
+  // connectors or spaces has no name and draws no button.
+  const foldRow = (key: string, isOpen: boolean, name: string, label: RenderChildren, meta?: string) => {
+    const action = isOpen ? w.foldClose(name) : w.foldOpen(name)
+    const onPress = () => actions.toggle(key, isOpen)
+    const metaName = meta?.replace(/^[\s·]+|[\s·]+$/g, '')
+
+    return (
+      <Box key={`row-${key}`} flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="xs">
+        <Button key={`toggle-${key}`} plain label={action} onPress={onPress}>
+          <Text color={C.accent}>{isOpen ? '▾' : '▸'}</Text> {label}
+        </Button>
+        {meta && metaName && (
+          <Button key={`meta-${key}`} plain label={metaName} onPress={onPress}>
+            <Text size="caption" color={C.muted}>
+              {meta}
+            </Text>
+          </Button>
+        )}
+      </Box>
+    )
+  }
   const foldSection = (key: string, title: string, count: number, isFirst: boolean, body: () => RenderChildren, isOpenByDefault = false) => {
     const isOpen = isOpenAt(key, isOpenByDefault)
 
@@ -263,6 +297,7 @@ export function drawPane(ui: ElementTable, v: ViewInput) {
         {foldRow(
           key,
           isOpen,
+          title,
           <Text size="caption" color={C.muted}>
             {title} · {count}
           </Text>,
@@ -300,7 +335,7 @@ export function drawPane(ui: ElementTable, v: ViewInput) {
       (isOpen || !canFold ? shipped : shipped.slice(0, SHIPPED_SHOWN)).map(f => featureRow(f, isDim)),
       canFold &&
         aux(
-          line(`toggle-${key}`, `[${isOpen ? w.foldLess : w.foldMore(hidden)}]($LINK)`, toggleHref(key), () => actions.toggle(key, isOpen), true),
+          line(`toggle-${key}`, `[${isOpen ? w.foldLess : w.foldMore(hidden)}]($LINK)`, toggleHref(key), () => actions.toggle(key, isOpen)),
         ),
       rest.map(f => featureRow(f, isDim)),
     ]
@@ -309,11 +344,12 @@ export function drawPane(ui: ElementTable, v: ViewInput) {
   const projectBlock = (p: Project, attention: readonly Attention[], isDim: boolean, isFirst: boolean) => {
     const isOpen = isProjectOpen(p, attention, v.collapsed)
     const busy = busyCount(p)
+    const counts = workCounts(p)
     const sessions = shownSessions(p)
     const isStuck = sessions.some(s => s.isStuck) || attention.some(a => a.projectId === p.id && a.type === 'possibly-stuck')
     const isWaiting = sessions.some(s => s.status === 'waiting' || s.status === 'external')
     const dot = isStuck ? C.danger : busy > 0 ? C.success : isWaiting ? C.amber : C.muted
-    const meta = [p.version, busy === 0 ? w.idle : w.busy(busy)].filter(Boolean).join(' · ')
+    const meta = [p.version, busy === 0 ? w.idle : counts.waiting > 0 ? w.busySplit(counts.running, counts.external, counts.waiting) : w.busy(busy)].filter(Boolean).join(' · ')
     let sections = 0
     const isFirstSection = () => sections++ === 0
     const at = (name: string) => `${p.id}/${name}`
@@ -324,14 +360,11 @@ export function drawPane(ui: ElementTable, v: ViewInput) {
         {foldRow(
           p.id,
           isOpen,
+          p.name,
           <Text dimColor={isDim}>
-            <Text color={dot}>●</Text>{' '}
-            <Text weight="semibold">{p.name}</Text>
-            {'  '}
-            <Text size="caption" color={C.muted}>
-              {meta}
-            </Text>
+            <Text color={dot}>●</Text> <Text weight="semibold">{p.name}</Text>
           </Text>,
+          meta,
         )}
         {isOpen && (
           <Box flexDirection="column" paddingLeft="sm">
@@ -362,8 +395,9 @@ export function drawPane(ui: ElementTable, v: ViewInput) {
                     const detail = [s.doing, s.nextDeliverable ? w.deliverable(s.nextDeliverable) : undefined, liveNote(s, v.now)].filter(Boolean).join(' · ')
 
                     return entry(
-                      <Text dimColor={isDim}>
-                        <Text color={m.color}>●</Text> {s.title}
+                      // a path keeps to two lines, unless a pill would be cut with it
+                      <Text dimColor={isDim} maxLines={!m.tag && breakPaths(s.title) !== s.title ? 2 : undefined}>
+                        <Text color={m.color}>●</Text> {breakPaths(s.title)}
                         {m.tag && GLUE}
                         {m.tag}
                       </Text>,
@@ -482,12 +516,13 @@ export function drawPane(ui: ElementTable, v: ViewInput) {
   }
 
   // A status file that broke the schema while an older good one is shown:
-  // one amber line in the corner; its arrow opens the first error.
+  // one amber line in the corner; a press opens the first error.
   const invalidNote = snapshot?.status && snapshot.invalid && (
     <Box key="invalid" flexDirection="column">
       {foldRow(
         INVALID_KEY,
         isOpenAt(INVALID_KEY),
+        w.statusInvalid,
         <Text size="caption" color={C.warning}>
           {w.statusInvalid}
         </Text>,
@@ -503,6 +538,7 @@ export function drawPane(ui: ElementTable, v: ViewInput) {
       {foldRow(
         PROJECTS_INVALID_KEY,
         isOpenAt(PROJECTS_INVALID_KEY),
+        w.projectsInvalid,
         <Text size="caption" color={C.warning}>
           {w.projectsInvalid}
         </Text>,
@@ -523,8 +559,9 @@ export function drawPane(ui: ElementTable, v: ViewInput) {
     return Number.isNaN(at) ? undefined : relative(at, v.now)
   }
   // The placeholder stays short (the field cuts it); the why goes under it.
+  // With no status folder there is nobody to ask: no field, only how to set one.
   const [placeholder, hint] = snapshot?.isAuto
-    ? [w.askNoRootPlaceholder, w.askNoRoot(v.setupHint)]
+    ? [undefined, w.askUnset(v.setupHint)]
     : snapshot?.isDemo
     ? [w.askSamplePlaceholder, w.askDemo]
     : snapshot?.isSample
@@ -549,20 +586,22 @@ export function drawPane(ui: ElementTable, v: ViewInput) {
       {body}
       <Box flexDirection="column" marginTop="sm" rowGap="sm">
         {hairline('rule-ask')}
-        <Input
-          key="ask"
-          placeholder={placeholder}
-          submitLabel="↵"
-          value={v.draft}
-          onInput={text => actions.draftChange(text)}
-          onSubmit={text => actions.ask(text)}
-        />
+        {placeholder !== undefined && (
+          <Input
+            key="ask"
+            placeholder={placeholder}
+            submitLabel="↵"
+            value={v.draft}
+            onInput={text => actions.draftChange(text)}
+            onSubmit={text => actions.ask(text)}
+          />
+        )}
         {hint && (
           <Text size="caption" dimColor>
             {hint}
           </Text>
         )}
-        {v.notice !== '' && v.notice !== hint && (
+        {placeholder !== undefined && v.notice !== '' && v.notice !== hint && (
           <Text size="footnote" dimColor>
             {v.notice}
           </Text>

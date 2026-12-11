@@ -242,7 +242,7 @@ Data from `helm.json`, question text and titles are shown as written. All string
 | `<Helm data folder>/auto/**` | Everything, since Helm wrote it |
 | `<statusRoot>/helm.json`, `current-master.json`, `questions/*.json` | Master mode |
 | `<Helm install folder>/schema/*.json` | The schema |
-| Desktop records: `~/Library/Application Support/Claude/claude-code-sessions/<account>/<org>/local_*.json` on macOS, `%APPDATA%\Claude\claude-code-sessions` on Windows (untested) | Only names matching `^local_[A-Za-z0-9_-]+\.json$`, and only the fields in §6.2. The account and org folders come from `CLAUDE_CODE_ACCOUNT_UUID` and `CLAUDE_CODE_ORGANIZATION_UUID`, which are used to build the path and never stored or shown |
+| Desktop records: `~/Library/Application Support/Claude/claude-code-sessions/<account>/<org>/local_*.json` on macOS, on Windows `%APPDATA%\Claude\claude-code-sessions`, then `%LOCALAPPDATA%\Claude-Data\<package family>\claude-code-sessions` (both untested; folder names under `Claude-Data` are listed to find the package family) | Only names matching `^local_[A-Za-z0-9_-]+\.json$`, and only the fields in §6.2. The account and org folders come from `CLAUDE_CODE_ACCOUNT_UUID` and `CLAUDE_CODE_ORGANIZATION_UUID`, which are used to build the path and never stored or shown |
 | `<config folder>/sessions/<pid>.json` | Only for pids in Helm's own beacons: whether the file exists, and at most its `status` and `updatedAt` |
 
 If there is no records folder (Linux, CLI only), Helm quietly carries on without it. If the folder exists but a record will not read, one amber line appears.

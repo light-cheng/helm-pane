@@ -22,7 +22,7 @@ import type {
   Target,
   WorkSession,
 } from '../types'
-import { homeDir } from './home'
+import { expandHome, homeDir, normPath } from './home'
 import { firstError, type Schema } from './validate'
 import { t } from './i18n'
 
@@ -54,11 +54,9 @@ export const isConfigured = (configured: unknown) => str(configured) !== undefin
 export async function statusRoot($: EngineInterface, configured: unknown): Promise<string> {
   const raw = str(configured)?.trim()
   if (!raw) return `${$.plugin.root}/fixtures`
-  if (raw === '~' || raw.startsWith('~/')) {
-    return (await homeDir($)) + raw.slice(1)
-  }
+  const dir = /^~($|[\\/])/.test(raw) ? expandHome(raw, await homeDir($)) : normPath(raw)
 
-  return raw.replace(/\/+$/, '')
+  return dir.replace(/\/+$/, '')
 }
 
 export const majorOf = (version: unknown) => {
@@ -368,7 +366,7 @@ export async function loadProjectRules($: EngineInterface): Promise<ProjectRules
     dataDir = undefined
   }
   if (!dataDir) return { isPresent: false, rules: [] }
-  const path = `${dataDir.replace(/\/+$/, '')}/${PROJECTS_FILE}`
+  const path = `${normPath(dataDir)}/${PROJECTS_FILE}`
   if (!(await $.fs.exists(path).catch(() => false))) return { path, isPresent: false, rules: [] }
   try {
     const raw = await readJson($, path)
@@ -383,10 +381,17 @@ export async function loadProjectRules($: EngineInterface): Promise<ProjectRules
   }
 }
 
-// What the title row counts: workers that are running, waiting or external.
+// The workers that keep a project in play: running, waiting or external.
 export const busyCount = (p: Project) =>
   p.sessions.filter(s => s.role === 'worker' && (s.status === 'running' || s.status === 'waiting' || s.status === 'external'))
     .length
+
+// The same workers told apart, for the title row: a waiting one is not working.
+export function workCounts(p: Project) {
+  const of = (status: WorkSession['status']) => p.sessions.filter(s => s.role === 'worker' && s.status === status).length
+
+  return { running: of('running'), external: of('external'), waiting: of('waiting') }
+}
 
 // What "谁在干活" lists: the busy workers, and stopped ones with a stuck mark.
 export const shownSessions = (p: Project) =>

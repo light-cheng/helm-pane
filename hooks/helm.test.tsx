@@ -6,7 +6,7 @@ import { isDesktopRecord } from './send'
 import { questionsContext } from './inbox'
 import { EXAMPLES, FIXTURES, INVALID, SCHEMA_TEXT } from './schema-examples'
 import { firstError } from './validate'
-import { byActivity, projectTier } from './view'
+import { breakPaths, byActivity, liveNote, projectTier } from './view'
 import type { Attention, Project, WorkSession } from '../types'
 import { DICTS, pickLang, setLang, type Dict } from './i18n'
 import { SOURCES } from './source-text'
@@ -246,7 +246,8 @@ const DEBUG = { ...OPTIONS, debug: true }
 // Presses a fold's handle: a project (`alpha`), a section (`alpha/issues`), or
 // the shipped features' 还有 N 项 (`alpha/features/shipped`).
 const fold = (ui: { press: (a: any) => Promise<unknown> }, key: string) =>
-  ui.press({ key: `toggle-${key}`, link: { href: `https://helm.invalid/toggle/${key.split('/').map(encodeURIComponent).join('/')}` } })
+  // a title row is a Button; 还有 N 项 is a Markdown link
+  ui.press(!key.endsWith('/features/shipped') ? { key: `toggle-${key}` } : { key: `toggle-${key}`, link: { href: `https://helm.invalid/toggle/${key.split('/').map(encodeURIComponent).join('/')}` } })
 // Alpha starts open with 它要解决什么, 谁在干活 and Bug 与分歧点 open; this opens the rest.
 const openAlpha = async (ui: { press: (a: any) => Promise<unknown> }) => {
   await fold(ui, 'alpha/changes')
@@ -254,11 +255,23 @@ const openAlpha = async (ui: { press: (a: any) => Promise<unknown> }) => {
 const T = 'https://helm.invalid/toggle/'
 // A pill's words as drawn: a word joiner between characters keeps them on one line.
 const pillText = (label: string) => [...label].join('\u2060')
-// A fold's handle is the arrow alone; the words beside it are plain text.
-const toggleLabels = async (ui: { drawn: () => Promise<unknown> }) =>
-  linkNodes((await ui.drawn()) as Node)
-    .filter(n => n.key.startsWith('toggle-'))
-    .map(n => n.text.match(/^\[([^\]]*)\]/)?.[1])
+// A fold's handle is its whole row: a Button, its accessible name saying what
+// a press does. [key, name, what is drawn] of each, in order.
+type Press = { key: string; label: string; text: string; props: Record<string, unknown> }
+const buttons = (n: Node, out: Press[] = []): Press[] => {
+  if (n && typeof n === 'object') {
+    if (n.type === 'Button') out.push({ key: String(n.props?.key ?? ''), label: String(n.props?.label ?? ''), text: textOf({ ...n, type: 'Text' }), props: n.props ?? {} })
+    for (const c of (n.children ?? []) as Node[]) buttons(c, out)
+  }
+
+  return out
+}
+const toggles = async (ui: { drawn: () => Promise<unknown> }) =>
+  buttons((await ui.drawn()) as Node).filter(b => b.key.startsWith('toggle-'))
+const nameOf = async (ui: { drawn: () => Promise<unknown> }, key: string) => (await toggles(ui)).find(b => b.key === `toggle-${key}`)?.label
+// Every node of a tree that passes.
+const nodesOf = (n: Node, pass: (n: Exclude<Node, string | null | undefined | boolean>) => boolean): Exclude<Node, string | null | undefined | boolean>[] =>
+  !n || typeof n !== 'object' ? [] : [...(pass(n) ? [n] : []), ...(n.children ?? []).flatMap(c => nodesOf(c as Node, pass))]
 
 test('v1.0 status draws every section, counts workers, folds by default', { options: OPTIONS }, async ($, on) => {
   engine(on, { 'helm.json': STATUS, 'current-master.json': MASTER })
@@ -269,14 +282,22 @@ test('v1.0 status draws every section, counts workers, folds by default', { opti
   const first = await $.ui.mount({ ...PANE, surface: 'desktop' })
   let shown = await texts(first)
   expect(shown).toContain('等你处理 · 2')
-  expect(shown).toContain(`[▾](${T}alpha)\n● Alpha  v2.3.0 · 2 个会话在干活`)
-  expect(shown).toContain(`[▾](${T}beta)\n● Beta  v1.8.2 · 空闲`)
-  expect(shown).toContain(`[▾](${T}alpha/features)\n它要解决什么 · 3`)
-  expect(shown).toContain(`[▾](${T}alpha/sessions)\n谁在干活 · 3`)
-  expect(shown).toContain(`[▸](${T}alpha/changes)\n近期优化与修复 · 3`)
-  expect(shown).toContain(`[▾](${T}alpha/issues)\nBug 与分歧点 · 3`)
-  // project and section names are plain text, never a link: only the arrow is
-  expect(await toggleLabels(first)).toEqual(['▾', '▾', '▾', '▸', '▾', '▾', '▾'])
+  expect(shown).toContain('▾ ● Alpha\nv2.3.0 · 2 个会话在干活')
+  expect(shown).toContain('▾ ● Beta\nv1.8.2 · 空闲')
+  expect(shown).toContain('▾ 它要解决什么 · 3')
+  expect(shown).toContain('▾ 谁在干活 · 3')
+  expect(shown).toContain('▸ 近期优化与修复 · 3')
+  expect(shown).toContain('▾ Bug 与分歧点 · 3')
+  // every title row is one control, named by what a press does and to what
+  expect((await toggles(first)).map(b => [b.text[0], b.label])).toEqual([
+    ['▾', '折叠 Alpha'],
+    ['▾', '折叠 它要解决什么'],
+    ['▾', '折叠 谁在干活'],
+    ['▸', '展开 近期优化与修复'],
+    ['▾', '折叠 Bug 与分歧点'],
+    ['▾', '折叠 Beta'],
+    ['▾', '折叠 它要解决什么'],
+  ])
   expect(shown).toContain('补测修复')
   expect(shown).toContain('回收站进搜索吗')
   expect(shown).toContain('按标签筛选')
@@ -590,10 +611,12 @@ test('with debug off, /helm demo does nothing; only projects is hinted', { optio
   expect(registered.length).toBeGreaterThan(0)
   for (const r of registered) expect(r.argumentHint).toBe('[projects]')
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await ui.find({ key: 'ask' }))?.props?.placeholder).toBe('未配置状态目录')
+  expect(await ui.find({ key: 'ask' })).toBe(undefined)
+  expect(await texts(ui)).toContain('未配置状态目录，暂时不能问主控。')
   const reply = await $.command.run(run('demo'))
   expect(JSON.stringify(reply)).not.toContain('示例数据')
-  expect((await ui.find({ key: 'ask' }))?.props?.placeholder).toBe('未配置状态目录')
+  expect(await ui.find({ key: 'ask' })).toBe(undefined)
+  expect(await texts(ui)).toContain('未配置状态目录，暂时不能问主控。')
   expect(await texts(ui)).not.toContain('示例数据')
   await ui.unmount()
 })
@@ -605,13 +628,14 @@ test('with debug on, /helm demo swaps in the samples and back', { options: { ...
   expect(JSON.stringify(await $.command.run(run('demo')))).toContain('已切到示例数据')
   expect((await ui.find({ key: 'ask' }))?.props?.placeholder).toBe('示例数据，不会送达')
   expect(JSON.stringify(await $.command.run(run('demo')))).toContain('已切回实时数据')
-  expect((await ui.find({ key: 'ask' }))?.props?.placeholder).toBe('未配置状态目录')
+  expect(await ui.find({ key: 'ask' })).toBe(undefined)
+  expect(await texts(ui)).toContain('未配置状态目录，暂时不能问主控。')
   await ui.unmount()
 })
 
 // The shipped samples (fixtures/), as `/helm demo` draws them months after
 // they were written: six made-up projects, every one in view, none stale.
-const FIXTURE_PROJECTS = ['Inkwell', 'Relay', 'Palette', 'Tally', 'Quill CLI', 'Website']
+const FIXTURE_PROJECTS = ['Inkwell', 'Relay', 'Palette', 'Tally', 'Quill CLI documentation site and release notes', 'Website']
 
 test('the samples are six made-up projects that pass the schema, with questions and every attention kind', () => {
   const status = JSON.parse(FIXTURES['helm.json']!)
@@ -671,9 +695,9 @@ test('a project in play starts open, an idle one folded; the person\'s choice wi
   await start($)
   let ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   let shown = await texts(ui)
-  expect(shown).toContain(`[▾](${T}alpha)`) // workers running or waiting
-  expect(shown).toContain(`[▸](${T}gamma)`) // idle
-  expect(shown).toContain(`[▾](${T}delta)`) // a stuck worker
+  expect(await nameOf(ui, 'alpha')).toBe('折叠 Alpha') // workers running or waiting
+  expect(await nameOf(ui, 'gamma')).toBe('展开 Gamma') // idle
+  expect(await nameOf(ui, 'delta')).toBe('折叠 Delta') // a stuck worker
   // the person's choice wins over each default, and is kept
   await fold(ui, 'alpha/issues')
   await fold(ui, 'alpha')
@@ -681,10 +705,10 @@ test('a project in play starts open, an idle one folded; the person\'s choice wi
   await ui.unmount()
   ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   shown = await texts(ui)
-  expect(shown).toContain(`[▸](${T}alpha)`)
-  expect(shown).toContain(`[▾](${T}gamma)`)
+  expect(await nameOf(ui, 'alpha')).toBe('展开 Alpha')
+  expect(await nameOf(ui, 'gamma')).toBe('折叠 Gamma')
   await fold(ui, 'alpha')
-  expect(await texts(ui)).toContain(`[▸](${T}alpha/issues)`)
+  expect(await nameOf(ui, 'alpha/issues')).toBe('展开 Bug 与分歧点')
   await ui.unmount()
 })
 
@@ -805,7 +829,7 @@ for (const name of INVALID_STATUS) {
     expect(shown).toContain('状态文件校验失败')
     expect(shown).toContain('● Alpha') // the last good status
     expect(shown).not.toContain('helm.json ·')
-    // the arrow opens the first error, folded by default
+    // a press opens the first error, folded by default
     await fold(ui, '!invalid')
     shown = await texts(ui)
     expect(shown).toContain('helm.json · ')
@@ -825,7 +849,8 @@ for (const name of INVALID_STATUS) {
     const shown = await texts(ui)
     expect(shown).toContain('状态文件校验失败')
     expect(shown).toContain('helm.json · ')
-    expect(shown).not.toContain('[▾](https://helm.invalid/toggle/')
+    expect(shown).not.toContain('▾')
+    expect(await toggles(ui)).toEqual([])
     await ui.unmount()
   })
 }
@@ -979,7 +1004,7 @@ test('with no projects.json, nothing is drawn and /helm projects says it is abse
 test('/helm projects opens with the build, debug on', { options: DEBUG }, async ($, on) => {
   // <version>+r<n> while developing; a release drops the suffix (hooks/build.ts)
   expect(HELM_BUILD).toMatch(/^\d+\.\d+\.\d+(\+r\d+)?$/)
-  expect(HELM_BUILD).toBe('0.1.6')
+  expect(HELM_BUILD).toBe('0.1.7')
   engine(on, { 'helm.json': STATUS, 'current-master.json': MASTER })
   await start($)
   const reply = (await $.command.run(run('projects'))) as { text: string }
@@ -1443,8 +1468,8 @@ test('language en: /helm projects, /helm and the empty states speak English', { 
   // this session's own beacon, under an English project frame
   expect(all).toContain('Who is working · 1')
   expect(all).toContain('Live · 1 session')
-  expect((await ui.find({ key: 'ask' }))?.props?.placeholder).toBe('No status folder set')
-  expect(all).toContain('No status folder set, so questions go nowhere.')
+  expect(await ui.find({ key: 'ask' })).toBe(undefined)
+  expect(all).toContain("No status folder set, so you can't ask the master yet.")
   expect(CJK.test(all)).toBe(false)
   const reply = ((await $.command.run(run('projects'))) as { text: string }).text
   expect(reply.split('\n')[0]).toBe(`Helm Pane build: ${HELM_BUILD}`)
@@ -1606,4 +1631,531 @@ test('context prefixes carry the new name: Helm Pane:, [Helm Pane question …],
       expect({ key, bare: /Helm(?! Pane| schema)/.test(text) }).toEqual({ key, bare: false })
     }
   }
+})
+
+// ── issue #1: narrow pane, whole-row toggle, link contrast, no ask box ──
+
+test('auto mode with no status folder: no field, no ↵, only how to set one', { options: AUTO_EMPTY }, async ($, on) => {
+  engine(on, {})
+  await start($)
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const tree = (await ui.drawn()) as Node
+    expect(nodesOf(tree, n => n.type === 'Input')).toEqual([])
+    expect(JSON.stringify(tree)).not.toContain('↵')
+    const all = await texts(ui)
+    expect(all.match(/未配置状态目录/g)).toHaveLength(1)
+    expect(all).toContain('未配置状态目录，暂时不能问主控。在终端用 claude plugin configure helm@example-mods 设置 statusRoot。')
+    expect(all).not.toContain('不会送达')
+    await ui.unmount()
+  }
+})
+
+test('with a status folder, or in the demo, the field and ↵ are there', { options: { ...AUTO_EMPTY, statusRoot: ROOT } }, async ($, on) => {
+  engine(on, { 'helm.json': STATUS, 'current-master.json': MASTER })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const ask = await ui.find({ key: 'ask' })
+  expect(ask?.props?.placeholder).toBe('问主控')
+  expect(ask?.props?.submitLabel).toBe('↵')
+  expect(await texts(ui)).not.toContain('暂时不能问主控')
+  await ui.unmount()
+})
+
+test('a notice left by the demo is not shown where there is no field', { options: { ...AUTO_EMPTY, debug: true } }, async ($, on) => {
+  engine(on, {})
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await $.command.run(run('demo'))
+  expect((await ui.find({ key: 'ask' }))?.props?.submitLabel).toBe('↵')
+  await ui.input({ key: 'ask', text: '在吗' })
+  expect(await texts(ui)).toContain('问题不会送达')
+  await $.command.run(run('demo'))
+  expect(await ui.find({ key: 'ask' })).toBe(undefined)
+  expect(await texts(ui)).not.toContain('不会送达')
+  await ui.unmount()
+})
+
+test('a title row toggles wherever it is pressed, and its name says the project and what a press does', { options: OPTIONS }, async ($, on) => {
+  engine(on, { 'helm.json': STATUS, 'current-master.json': MASTER })
+  await start($)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    // every word of the row is inside a press: arrow, dot and name, then version and counts
+    const row = nodesOf((await ui.drawn()) as Node, n => n.type === 'Box' && n.props?.key === 'row-alpha')
+    expect(row).toHaveLength(1)
+    expect(row[0]!.children!.map(c => (c as any).type)).toEqual(['Button', 'Button'])
+    expect(buttons(row[0]).map(b => [b.key, b.label, b.text, b.props.plain])).toEqual([
+      ['toggle-alpha', '折叠 Alpha', '▾ ● Alpha', true],
+      ['meta-alpha', 'v2.3.0 · 2 个会话在干活', 'v2.3.0 · 2 个会话在干活', true],
+    ])
+    // the meta button's name carries neither the fold nor the unfold words
+    const metaLabel = buttons(row[0]).find(b => b.key === 'meta-alpha')!.label
+    expect(metaLabel).not.toContain(DICTS.zh.foldClose('Alpha'))
+    expect(metaLabel).not.toContain(DICTS.zh.foldOpen('Alpha'))
+    await ui.press({ key: 'toggle-alpha' })
+    expect(await nameOf(ui, 'alpha')).toBe('展开 Alpha')
+    expect(await texts(ui)).toContain('▸ ● Alpha')
+    expect(await texts(ui)).not.toContain('按标签筛选')
+    await ui.press({ key: 'meta-alpha' })
+    expect(await nameOf(ui, 'alpha')).toBe('折叠 Alpha')
+    expect(await texts(ui)).toContain('按标签筛选')
+    await ui.unmount()
+  }
+})
+
+test('language en: a title row is named Expand or Collapse', { options: EN }, async ($, on) => {
+  engine(on, { 'helm.json': STATUS, 'current-master.json': MASTER })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await nameOf(ui, 'alpha')).toBe('Collapse Alpha')
+  // the second button is named by its meta alone, never the action again
+  const meta = buttons((await ui.drawn()) as Node).find(b => b.key === 'meta-alpha')!
+  expect(meta.label).toBe(meta.text)
+  expect(meta.label).toMatch(/^v2\.3\.0 · /)
+  expect(meta.label).not.toContain(DICTS.en.foldClose('Alpha'))
+  expect(meta.label).not.toContain(DICTS.en.foldOpen('Alpha'))
+  await ui.press({ key: 'meta-alpha' })
+  expect(await nameOf(ui, 'alpha')).toBe('Expand Alpha')
+  await ui.press({ key: 'meta-alpha' })
+  expect(await nameOf(ui, 'alpha')).toBe('Collapse Alpha')
+  await fold(ui, 'alpha')
+  expect(await nameOf(ui, 'alpha')).toBe('Expand Alpha')
+  await ui.unmount()
+  setLang('zh')
+})
+
+// The engine in the desktop app (2.1.335) refuses a Button that holds anything
+// but strings and Text, and with it the whole pane; a newer engine would not.
+test('every Button holds strings and Text only', { options: OPTIONS }, async ($, on) => {
+  engine(on, { 'helm.json': STATUS, 'current-master.json': MASTER })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const held = nodesOf((await ui.drawn()) as Node, n => n.type === 'Button')
+  expect(held.length).toBeGreaterThan(0)
+  for (const b of held) expect(nodesOf(b, n => n.type !== 'Text' && n.type !== 'Button')).toEqual([])
+  await ui.unmount()
+})
+
+const LONG_NAME = 'quill-cli-documentation-site-nightly-preview-v2'
+const LONG_PATH = 'C:\\dev\\example-org\\quill-cli-documentation-site\\docs\\guides'
+
+test('narrow pane: a long title keeps to its line with the meta free to wrap under it; a path wraps after its separators', { options: OPTIONS }, async ($, on) => {
+  const worker = (sessionId: string, title: string, status: string) => ({ sessionId, title, role: 'worker', masterSessionId: 'local_a000', status, doing: 'read ~/dev/a-b/c.md' })
+  const p = { ...STATUS.projects[0]!, name: LONG_NAME, sessions: [worker('local_p1', LONG_PATH, 'running'), worker('local_p2', LONG_PATH, 'waiting'), worker('local_p3', 'Fix re-run and/or retry', 'running')] }
+  engine(on, { 'helm.json': { ...STATUS, attention: [], projects: [p] }, 'current-master.json': MASTER })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const tree = (await ui.drawn()) as Node
+  // arrow, dot and name in one control (one line, cut by the app); the meta wraps as a whole
+  const row = nodesOf(tree, n => n.props?.key === 'row-alpha')[0]!
+  expect(row.props).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' })
+  expect(buttons(row).map(b => b.text)).toEqual([`▾ ● ${LONG_NAME}`, 'v2.3.0 · 2 个在跑 · 1 个在等'])
+  // the path breaks after a separator and nowhere at a hyphen
+  const path = 'C:\\\u200bdev\\\u200bexample\u2011org\\\u200bquill\u2011cli\u2011documentation\u2011site\\\u200bdocs\\\u200bguides'
+  const rows = nodesOf(tree, n => n.type === 'Text' && textOf(n).startsWith('● ') && !textOf(n).includes(LONG_NAME))
+  expect(rows.map(n => [textOf(n).split('\u00a0')[0], n.props?.maxLines])).toEqual([
+    [`● ${path}`, 2],
+    [`● ${path}`, undefined], // a pill at the end is never cut off
+    ['● Fix re-run and/or retry', undefined],
+  ])
+  // the words before 打开 wrap too, and the link may move under them
+  const link = nodesOf(tree, n => n.type === 'Box' && (n.children ?? []).some((c: any) => c?.props?.key === 'open-alpha-local_p1'))[0]!
+  expect(link.props).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' })
+  expect(textOf(link.children![0] as Node)).toContain('read ~/\u200bdev/\u200ba\u2011b/\u200bc.md')
+  expect(overflowRisks(tree)).toEqual([])
+  await ui.unmount()
+})
+
+test('breakPaths changes paths alone', () => {
+  for (const text of ['Fix re-run', 'and/or', 'read/write-only', '—', 'v1.2-rc']) expect(breakPaths(text)).toBe(text)
+  expect(breakPaths('/Users/me/a-b')).toBe('/\u200bUsers/\u200bme/\u200ba\u2011b')
+  expect(breakPaths('in D:/x-y now-ish')).toBe('in D:/\u200bx\u2011y now-ish')
+  expect(breakPaths('\\\\srv\\share')).toBe('\\\\\u200bsrv\\\u200bshare')
+})
+
+test('no link is dimmed: each is drawn in the app\'s own link color', { options: OPTIONS }, async ($, on) => {
+  const shipped = Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, title: `S${i}`, status: 'shipped' }))
+  engine(on, { 'helm.json': { ...STATUS, projects: [{ ...STATUS.projects[0]!, features: shipped }, STATUS.projects[1]!] }, 'current-master.json': MASTER })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const tree = (await ui.drawn()) as Node
+  const links = nodesOf(tree, n => n.type === 'Markdown')
+  const keys = links.map(n => String(n.props?.key))
+  for (const key of ['att-beta-card', 'open-alpha-local_a001', 'askabout-alpha-d1', 'toggle-alpha/features/shipped']) expect(keys).toContain(key)
+  for (const n of links) {
+    expect(n.props?.dimColor).toBe(undefined)
+    expect(n.props?.color).toBe(undefined)
+    // the link alone: the words before it are a dim Text of their own
+    expect(String(n.props?.text)).toMatch(/^\[[^\]]+\]\([^)]+\)$/)
+  }
+  expect(nodesOf(tree, n => n.type === 'Text' && n.props?.dimColor === true && textOf(n) === '在跑 CI · 交付：PR')).toHaveLength(1)
+  await ui.unmount()
+})
+
+// ── r44: the language, both ways, over every state the pane and /helm can show ──
+//
+// en: no CJK character anywhere in what Helm draws or says (the whole element
+// tree, hidden labels and placeholders too), run over fixtures that are all
+// English. zh: no English word of Helm's own is left. The rule for zh:
+//   1. take what is drawn (Text runs, Markdown text, Button labels, Input
+//      placeholder and submit label, Svg alt), undo Helm's own line-break
+//      marks (word joiners, zero-width spaces, no-break hyphens and spaces) and
+//      Markdown escapes, and cut every `](href)`;
+//   2. cut out every string of the sample data (fixtures/) and the few values
+//      the test itself put in (session id, data folder, build), longest first;
+//   3. every English word (letters and digits in a row) still left must be on
+//      ZH_KEEPS, the technical words the Chinese dictionary spells on purpose.
+// ZH_KEEPS also holds the whole Chinese dictionary to the same list: a new
+// English word in a Chinese label has to be added here, with its reason.
+const ZH_KEEPS: Record<string, string> = {
+  Helm: 'product name',
+  Pane: 'product name',
+  helm: 'the /helm command, helm.json',
+  json: 'file names helm.json, projects.json',
+  JSON: 'a file format',
+  projects: 'projects.json, /helm projects',
+  demo: 'the /helm demo command',
+  statusRoot: 'the option name',
+  claude: 'the claude plugin configure command',
+  plugin: 'the claude plugin configure command',
+  configure: 'the claude plugin configure command',
+  reload: '/reload-plugins',
+  plugins: '/reload-plugins and the /plugin menu',
+  schema: '"Helm schema 第 5 节", the spec',
+  schemaVersion: 'a field of the files',
+  sessionId: 'a field of the files',
+  kind: 'a field of the files',
+  status: 'the value "status" of kind',
+  rename: 'a shell/file operation named as such',
+  match: 'a field of projects.json',
+  worker: 'the role named in the schema',
+  Bug: 'the section name, as written in the spec',
+  bug: 'the pill and issue kind',
+  null: 'a JSON type',
+}
+const WORD = /[A-Za-z][A-Za-z0-9]*/g
+const wordsIn = (text: string) => text.match(WORD) ?? []
+
+// What a tree shows a person: words, labels and the placeholder, none of the keys and hrefs.
+const visible = (n: Node, out: string[] = []): string[] => {
+  if (typeof n === 'string') out.push(n)
+  else if (n && typeof n === 'object') {
+    const p = n.props ?? {}
+    for (const k of ['label', 'placeholder', 'submitLabel', 'alt'] as const) if (typeof p[k] === 'string') out.push(p[k] as string)
+    if (n.type === 'Markdown') out.push(String(p.text ?? ''))
+    for (const c of (n.children ?? []) as Node[]) visible(c, out)
+  }
+
+  return out
+}
+const plain = (s: string) =>
+  s
+    .replace(/\]\([^)]*\)/g, ']')
+    .replace(/[⁠​]/g, '')
+    .replace(/ /g, ' ')
+    .replace(/‑/g, '-')
+    .replace(/\\([\\`*_{}[\]()#+\-.!|><~])/g, '$1')
+// The sample data's own words: the values of the fields a person wrote (titles,
+// names, notes, questions, answers, versions, links), never the enums such as
+// status "waiting" or kind "bug", which Helm draws in words of its own.
+const DATA_KEYS = new Set(['title', 'name', 'doing', 'nextDeliverable', 'note', 'description', 'detail', 'text', 'answer', 'version', 'repoUrl', 'url'])
+const dataOf = (v: unknown, out: string[] = []): string[] => {
+  if (Array.isArray(v)) for (const x of v) dataOf(x, out)
+  else if (v && typeof v === 'object')
+    for (const [k, x] of Object.entries(v)) {
+      if (typeof x === 'string' && DATA_KEYS.has(k)) out.push(x)
+      else dataOf(x, out)
+    }
+
+  return out
+}
+
+const FIX = (name: string) => JSON.parse(FIXTURES[name]!)
+const FIXTURE_FILES = Object.fromEntries(['helm.json', 'current-master.json', ...Object.keys(FIXTURES).filter(k => k.startsWith('questions/'))].map(k => [k, FIX(k)]))
+// the data of the samples, and the values this test supplies itself
+const FIXTURE_DATA = [...new Set([...dataOf(Object.values(FIXTURE_FILES)), ...dataOf(JSON.parse(EXAMPLES.auto!['projects.json']!)), 'Task', 'Project', 'Step', 'Shipped', 'local_test-0001', 't-0001', `${PLUGIN_DATA}/auto/projects.json`, PLUGIN_DATA, HELM_BUILD, ROOT, 'helm@example-mods', 'Helm Pane'])]
+  .filter(s => s.length > 1)
+  .sort((a, b) => b.length - a.length)
+const SCHEMA_WORDS = new Set(wordsIn(SCHEMA_TEXT))
+
+type Shot = { where: string; tree: string; text: string; schema?: boolean; allow?: string[] }
+const shotOf = (where: string, tree: unknown, extra: Partial<Shot> = {}): Shot => ({ where, tree: JSON.stringify(tree), text: visible(tree as Node).join('\n'), ...extra })
+const textShot = (where: string, text: string, extra: Partial<Shot> = {}): Shot => ({ where, tree: text, text, ...extra })
+
+// every title row open, every "N more" and "N earlier" open: all four sections of every project
+const openEverything = async (ui: { drawn: () => Promise<unknown>; press: (a: any) => Promise<unknown> }) => {
+  const hrefOf = (text: unknown) => /\]\(([^)]+)\)$/.exec(String(text))?.[1]
+  for (let i = 0; i < 80; i++) {
+    const tree = (await ui.drawn()) as Node
+    const closed = buttons(tree).find(b => b.key.startsWith('toggle-') && /^(Expand|展开) /.test(b.label))
+    if (closed) {
+      await ui.press({ key: closed.key })
+      continue
+    }
+    const more = nodesOf(tree, n => n.type === 'Markdown' && /^(toggle-|questions-more)/.test(String(n.props?.key)) && /(more ▸|还有 \d+ 项 ▸|\d+ earlier|更早的 \d+ 条)\]/.test(String(n.props?.text)))[0]
+    if (more) {
+      await ui.press({ key: String(more.props?.key), link: { href: hrefOf(more.props?.text) } })
+      continue
+    }
+
+    return
+  }
+  throw new Error('the folds never all opened')
+}
+
+const rootOf = (status: unknown, extra: Record<string, unknown> = {}) => ({ ...FIXTURE_FILES, 'helm.json': status, ...extra })
+const projectWith = (id: string, workers: string[]) => {
+  const base = FIX('helm.json').projects[0]
+  const sessions = workers.map((status, i) => ({ ...base.sessions[1], sessionId: `local_00000000-0000-4000-8000-0000000f${id}${i}`, title: `Task ${id}${i}`, status, doing: `Step ${i}` }))
+
+  return { ...base, id: `p${id}`, name: `Project ${id}`, collapsedByDefault: false, sessions: [base.sessions[0], ...sessions] }
+}
+// each mix of working sessions the meta line counts: running, external, waiting, alone and together; one, many, none
+const COUNT_MIXES = [['running'], ['external'], ['waiting'], ['running', 'running'], ['running', 'external'], ['running', 'waiting'], ['external', 'waiting'], ['running', 'external', 'waiting'], ['running', 'running', 'external', 'external', 'waiting', 'waiting'], []]
+
+const CJK_RUN = new RegExp(`.{0,16}(?:${CJK.source})+.{0,16}`, 'g')
+type Lang = 'zh' | 'en'
+type Scenario = {
+  name: string
+  options?: Record<string, unknown>
+  files?: Record<string, unknown>
+  now?: number
+  fixtures?: boolean
+  // text files laid in the plugin's data folder
+  data?: Record<string, string>
+  // what must be on the screen, spelled by the dictionary of the language
+  want: (d: Dict) => string[]
+  shoot: ($: any, files: Map<string, string>) => Promise<Shot[]>
+}
+
+const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
+const mountShots = async ($: any, where: string, opened = false, extra: Partial<Shot> = {}) => {
+  const shots: Shot[] = []
+  for (const surface of SURFACES) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    if (opened) await openEverything(ui)
+    shots.push(shotOf(`${where} (${surface})`, await ui.drawn(), extra))
+    await ui.unmount()
+  }
+
+  return shots
+}
+const said = async ($: any, args: string, where = `/helm ${args}`): Promise<Shot> => textShot(where, String(((await $.command.run(run(args))) as { text: string }).text))
+const LATER = Date.parse('2026-09-15T12:00:00Z')
+const TWO_DAYS = NOW + 2 * 86400000
+const PROJECT_RULES = { ...OPTIONS, autoMode: true }
+
+const SCENARIOS: Scenario[] = [
+  {
+    name: 'overview, every surface, folds as they start',
+    files: FIXTURE_FILES,
+    want: d => [d.needsYou(6), d.idle, d.updated(d.minutesAgo(10)), d.askPlaceholder, d.secSessions, d.pillStuck],
+    shoot: $ => mountShots($, 'overview'),
+  },
+  {
+    name: 'every project open, every section of it open (what it solves, who is working, recent fixes, bugs and open questions)',
+    // plus a project with six shipped features: three show, the rest fold behind "N more"
+    files: { ...FIXTURE_FILES, 'helm.json': { ...FIX('helm.json'), projects: [...FIX('helm.json').projects, { ...projectWith('9', ['running']), features: Array.from({ length: 6 }, (_, i) => ({ id: `s${i}`, title: `Shipped ${i}`, status: 'shipped' })) }] } },
+    want: d => [d.secFeatures, d.secSessions, d.secChanges, d.secIssues, d.linkAsk, d.linkOpen, d.linkOpenSession, d.pillBug, d.pillDiscussion, d.pillPlanned, d.statusWaiting, d.statusExternal, d.pillStuck, d.deliverable('PR'), d.foldLess],
+    shoot: $ => mountShots($, 'all open', true),
+  },
+  {
+    name: 'needs you: every kind of item, and the long list of questions with answered ones',
+    files: FIXTURE_FILES,
+    want: d => [d.needsYou(6), d.linkOpenSession, d.questionMark, d.answerMark, d.savedPending, d.questionsLess],
+    shoot: $ => mountShots($, 'needs you and questions', true),
+  },
+  {
+    name: 'maybe stuck, and data two days old',
+    files: FIXTURE_FILES,
+    now: TWO_DAYS,
+    want: d => [d.pillStuck, d.staleData(2890), d.updated(d.daysAgo(2))],
+    shoot: $ => mountShots($, 'stale', true),
+  },
+  {
+    name: 'the summary counts: running, external and waiting alone and together',
+    files: { ...FIXTURE_FILES, 'helm.json': { ...FIX('helm.json'), attention: [], projects: COUNT_MIXES.map((mix, i) => projectWith(String(i), mix)) } },
+    want: d => [d.idle, d.busy(1), d.busy(2), d.busySplit(1, 0, 1), d.busySplit(1, 1, 1), d.busySplit(0, 1, 1), d.busySplit(2, 2, 2)],
+    shoot: $ => mountShots($, 'counts'),
+  },
+  {
+    name: 'auto mode with no status folder: the live sessions alone, and the how-to-set-it line',
+    options: { ...OPTIONS, statusRoot: '', autoMode: true },
+    want: d => [d.liveSessions(1), d.secSessions, d.askUnset(d.configureWith('helm@example-mods'))],
+    shoot: $ => mountShots($, 'auto without statusRoot'),
+  },
+  {
+    name: 'demo: the samples, every fold open, the sample placeholder and the notices',
+    options: { ...OPTIONS, statusRoot: '', autoMode: true, debug: true },
+    fixtures: true,
+    now: LATER,
+    want: d => [d.askSamplePlaceholder, d.askDemo, d.needsYou(6), d.demoOn, d.demoOff, d.secIssues, d.questionMark, d.answerMark],
+    shoot: async $ => {
+      const shots: Shot[] = [await said($, 'demo')]
+      await settle()
+      shots.push(...(await mountShots($, 'demo', true)))
+      shots.push(await said($, 'demo'))
+
+      return shots
+    },
+  },
+  {
+    name: 'no status file, a file of a newer version, a file that is not an object',
+    files: {},
+    want: d => [d.noStatusFile],
+    shoot: async $ => mountShots($, 'no status file'),
+  },
+  {
+    name: 'a status file of a newer version',
+    files: { 'helm.json': { ...FIX('helm.json'), schemaVersion: '9.0' }, 'current-master.json': FIX('current-master.json') },
+    want: d => [d.versionTooNew('9.0')],
+    shoot: $ => mountShots($, 'too new'),
+  },
+  {
+    name: 'a status file that is not an object (the schema says so)',
+    files: { 'helm.json': 'oops', 'current-master.json': FIX('current-master.json') },
+    want: d => [d.statusInvalid, d.retryNext],
+    shoot: $ => mountShots($, 'not an object'),
+  },
+  {
+    name: 'a status file that fails the schema: the schema error in words',
+    files: { 'helm.json': { ...FIX('helm.json'), attention: [{ ...FIX('helm.json').attention[0], type: 'nonsense' }] }, 'current-master.json': FIX('current-master.json') },
+    want: d => [d.statusInvalid, d.retryNext],
+    shoot: $ => mountShots($, 'schema error', false, { schema: true, allow: ['nonsense'] }),
+  },
+  {
+    name: 'a master handing over',
+    files: { ...FIXTURE_FILES, 'current-master.json': { ...FIX('current-master.json'), sessionId: 'local_new', previousSessionId: FIX('current-master.json').sessionId, handover: { startedAt: '2026-03-04T09:35:00Z', completedAt: null } } },
+    want: d => [d.handingOver],
+    shoot: $ => mountShots($, 'handover'),
+  },
+  {
+    name: '/helm and /helm projects: no rules file, a valid one, an invalid one',
+    options: { ...PROJECT_RULES, debug: true },
+    files: FIXTURE_FILES,
+    want: d => [d.opened, d.projExists(false), d.projValidAbsent, d.projValidYes, d.projRules(2), d.projRule(1, 'Inkwell', 2), d.projRule(2, 'Scratch', 1), d.projValidNo(d.projectsKind), d.projAutoOn(1, 1, 0), d.projThisSession('local_test-0001'), d.projectsInvalid],
+    shoot: async ($, files) => {
+      const shots: Shot[] = [await said($, ''), await said($, 'projects', '/helm projects, no rules file')]
+      files.set(`${PLUGIN_DATA}/auto/projects.json`, EXAMPLES.auto!['projects.json']!)
+      shots.push(await said($, 'projects', '/helm projects, valid rules'))
+      files.set(`${PLUGIN_DATA}/auto/projects.json`, JSON.stringify({ kind: 'nonsense', schemaVersion: '1.0', projects: [] }))
+      shots.push(await said($, 'projects', '/helm projects, invalid rules'))
+      const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+      shots.push(shotOf('the corner line of an invalid projects.json', await ui.drawn(), { schema: true }))
+      await ui.unmount()
+
+      return shots
+    },
+  },
+]
+
+// The shots of one language must pass its rule.
+function verify(lang: Lang, shots: Shot[], want: string[]) {
+  const all = plain(shots.map(s => s.text).join('\n'))
+  for (const words of want) expect({ words, shown: all.includes(plain(words)), all: all.includes(plain(words)) ? '' : all.slice(0, 3000) }).toEqual({ words, shown: true, all: '' })
+  for (const shot of shots) {
+    if (lang === 'en') {
+      expect({ where: shot.where, cjk: shot.tree.match(CJK_RUN) ?? [] }).toEqual({ where: shot.where, cjk: [] })
+    } else {
+      let rest = plain(shot.text)
+      // a sample string is cut out only as whole words, so a short one never eats part of a word of Helm's
+      for (const data of FIXTURE_DATA) rest = rest.replace(new RegExp(`(?<![A-Za-z0-9])${plain(data).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9])`, 'g'), ' ')
+      const left = wordsIn(rest).filter(w => !(w in ZH_KEEPS) && !(shot.schema && SCHEMA_WORDS.has(w)) && !shot.allow?.includes(w))
+      // on a failure, `left` is what is left of the drawn text once the sample data is cut out
+      expect({ where: shot.where, english: [...new Set(left)], left: left.length > 0 ? rest : '' }).toEqual({ where: shot.where, english: [], left: '' })
+    }
+  }
+}
+
+for (const lang of ['en', 'zh'] as const)
+  for (const sc of SCENARIOS)
+    test(`language ${lang}, ${sc.name}`, { options: { ...(sc.options ?? OPTIONS), language: lang } }, async ($, on) => {
+      const { files } = engine(on, sc.files ?? {}, sc.now ?? NOW, { fixtures: sc.fixtures })
+      await start($)
+      const shots = await sc.shoot($, files)
+      verify(lang, shots, sc.want(DICTS[lang]))
+      setLang('zh')
+    })
+
+test('what a beacon says under a session, in both languages', () => {
+  const s = (live: object, extra: object = {}) => ({ sessionId: 'x', title: 'x', role: 'worker', status: 'running', live, ...extra }) as never
+  for (const lang of ['en', 'zh'] as const) {
+    setLang(lang)
+    const notes = [liveNote(s({ isUnreported: true })), liveNote(s({ staleMinutes: 7 })), liveNote(s({ runningSince: NOW - 5 * 60000 }), NOW), liveNote(s({ stoppedAt: NOW }))]
+    const where = notes.join(' | ')
+    for (const note of notes) expect(note).toBeTruthy()
+    if (lang === 'en') expect(CJK_RUN.test(where)).toBe(false)
+    else expect(wordsIn(where.replace(/\d\d:\d\d/, ''))).toEqual([])
+  }
+  setLang('zh')
+})
+
+test('every word of the Chinese dictionary that is English is on ZH_KEEPS, and ZH_KEEPS holds nothing the dictionary does not use', () => {
+  const used = new Set<string>()
+  for (const [key, v] of Object.entries(DICTS.zh)) {
+    const text = typeof v === 'function' ? (v as (...a: unknown[]) => string)(2, 2, 2) : v
+    for (const w of wordsIn(String(text))) {
+      used.add(w)
+      expect({ key, word: w, kept: w in ZH_KEEPS }).toEqual({ key, word: w, kept: true })
+    }
+  }
+  // words kept for what only an error or a file name can bring: not in a label, so not in the dictionary
+  const ONLY_IN_STATES = ['claude', 'plugin', 'configure', 'json', 'JSON', 'helm', 'status', 'worker', 'rename', 'sessionId', 'schemaVersion', 'kind', 'null']
+  expect(Object.keys(ZH_KEEPS).filter(w => !used.has(w) && !ONLY_IN_STATES.includes(w)).sort()).toEqual([])
+})
+
+test('the sample names: a long project name, and a long session path that breaks at its backslashes', { options: OPTIONS }, async ($, on) => {
+  const status = FIX('helm.json')
+  const quill = status.projects.find((p: { id: string }) => p.id === 'quill')
+  expect(quill.name.length).toBeGreaterThan(40)
+  const path = quill.sessions.find((x: { title: string }) => x.title.includes('\\'))
+  expect(path.title).toBe('C:\\dev\\example-org\\quill-cli\\docs\\guides\\getting-started')
+  engine(on, { ...FIXTURE_FILES })
+  await start($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await openEverything(ui)
+  const tree = (await ui.drawn()) as Node
+  expect(buttons(tree).some(b => b.text === `▾ ● ${quill.name}`)).toBe(true)
+  const row = nodesOf(tree, n => n.type === 'Text' && textOf(n).startsWith('● C:'))
+  expect(row).toHaveLength(1)
+  expect(textOf(row[0]!).split('\u00a0')[0]).toBe('● C:\\\u200bdev\\\u200bexample\u2011org\\\u200bquill\u2011cli\\\u200bdocs\\\u200bguides\\\u200bgetting\u2011started')
+  await ui.unmount()
+})
+
+// A phrase of English words in a string of the code, outside i18n.ts, would
+// reach a person in one language only. What is allowed, and why:
+const NOT_SHOWN: Record<string, string> = {
+  'Helm Pane': 'register.tsx TITLE: the product name, the same in both languages',
+  'Library/Application Support/': 'send.ts: a folder of the desktop app, never shown',
+  not_readable: 'auto.ts: thrown inside a try whose catch drops it; never shown',
+  svg: 'view.tsx HAIRLINE: the source of a 1px line',
+}
+test('no string of the code outside i18n.ts holds a phrase of English words, except those that are never shown', () => {
+  const found: string[] = []
+  for (const [name, text] of Object.entries(SOURCES)) {
+    if (name === 'i18n.ts') continue
+    let isBlock = false
+    text.split('\n').forEach((raw, i) => {
+      let line = raw
+      if (isBlock) {
+        const end = line.indexOf('*/')
+        if (end < 0) return
+        line = line.slice(end + 2)
+        isBlock = false
+      }
+      line = line.replace(/\/\*.*?\*\//g, '')
+      const open = line.indexOf('/*')
+      if (open >= 0) {
+        isBlock = true
+        line = line.slice(0, open)
+      }
+      line = line.replace(/(^|\s)\/\/.*$/, '')
+      for (const m of line.matchAll(/'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g)) {
+        const literal = (m[1] ?? m[2] ?? m[3] ?? '').replace(/\$\{[^}]*\}/g, '')
+        if (/[A-Za-z]{2,}\s+[A-Za-z]{2,}/.test(literal) && !Object.keys(NOT_SHOWN).some(k => literal.includes(k.replace('_', ' ')) || literal.includes(k))) found.push(`${name}:${i + 1}: ${literal.slice(0, 60)}`)
+      }
+    })
+  }
+  expect(found).toEqual([])
 })

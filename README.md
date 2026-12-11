@@ -117,7 +117,7 @@ Set options in the plugin's settings page, or with `claude plugin configure helm
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `statusRoot` | empty | The folder that holds `helm.json`, `current-master.json` and `questions/` (master mode). Leave it empty for auto mode alone. `~` is expanded |
-| `language` | `auto` | `auto`, `en` or `zh`. Sets the language of the pane, the `/helm` replies and the context Helm adds to a master's turn. `auto` follows Claude Code's `language` setting first. If that is not set, it uses the first of `LC_ALL`, `LC_MESSAGES`, `LANG` that is set (`C` and `POSIX` count as unset). It picks Chinese when the value starts with `zh`, and English otherwise. Text from `helm.json` is shown as written |
+| `language` | `auto` | `auto`, `en` or `zh`. Sets the language of the pane, the `/helm` replies and the context Helm adds to a master's turn. `en` is always English and `zh` is always Chinese. `auto` looks, in this order, at Claude Code's own `language` setting, then at `LC_ALL`, `LC_MESSAGES` and `LANG` (the first one that is set; `C` and `POSIX` count as unset), and uses English if none of them is set. A value starting with `zh` (or naming Chinese, such as `chinese` or `中文`) gives Chinese; any other value gives English. `auto` does not look at the desktop app's display language, so an app shown in English can still get Chinese here if `LANG` says `zh`. Text from `helm.json` is shown as written |
 | `autoMode` | on | Each session writes its own small status file and reads everyone's. When off, Helm neither writes nor reads them |
 | `heartbeatSeconds` | 60 | How often a session refreshes its own status file. At least 15 |
 | `refreshSeconds` | 30 | How often the pane rereads everything. Between 10 and 600; the settings page keeps it in that range. It times only the pane: whatever writes `helm.json` keeps its own interval |
@@ -155,7 +155,7 @@ Helm runs entirely on your machine and makes no network requests.
 
 **It reads:**
 - **Its own data folder,** plus `helm.json`, `current-master.json` and `questions/*.json` in `statusRoot` when that is set.
-- **The desktop app's session records,** when they exist. On macOS they are in `~/Library/Application Support/Claude/claude-code-sessions/…`. Helm uses them for session titles, which session started which, and whether a session is archived.
+- **The desktop app's session records,** when they exist. On macOS they are in `~/Library/Application Support/Claude/claude-code-sessions/…`; on Windows, under `%APPDATA%\Claude` or `%LOCALAPPDATA%\Claude-Data\<package>`. Helm uses them for session titles, which session started which, and whether a session is archived.
   - It keeps only these fields: title, working folder, session ids, archived flag, parent session and last activity time. It drops everything else right after parsing.
   - The account and organization folder names come from environment variables. Helm uses them to build the path and never stores or shows them.
   - This is the app's internal format. If it changes or can't be read, Helm carries on without it.
